@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { highScore } from '../../platform'
 import { ref, onUnmounted } from 'vue'
 import { note, type PlayProps } from '../../platform'
 import Animal from '../../Animal.vue'
@@ -16,6 +17,7 @@ function hit(i: number) {
   if (i === active.value) {
     note(670, 0.3)
     hits.value++
+    highScore('mole', hits.value)
     active.value = 0
   }
 }

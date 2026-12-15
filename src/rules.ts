@@ -14,17 +14,28 @@ export function rules() {
   }
 }
 export function limits(
-  p: ReturnType<typeof rules> & { minutes: number },
+  p: ReturnType<typeof rules> & {
+    minutes: number
+    custom?: boolean
+    week?: { minutes: number; windows: string[] }[]
+  },
   used: number,
   now: number,
   key: string,
 ) {
   const d = new Date(now),
     time = d.toTimeString().slice(0, 5)
-  const allowed =
-    p.from === p.until ||
-    (p.from < p.until ? time >= p.from && time < p.until : time >= p.from || time < p.until)
-  const daily = (d.getDay() % 6 === 0 ? p.weekend : p.minutes) + (p.bonusDay === key ? p.bonus : 0)
+  const plan = p.custom ? p.week?.[d.getDay()] : undefined
+  const allowed = plan
+    ? plan.windows.some((w) => {
+        const [a, b] = w.split('-')
+        return a === b || (a < b ? time >= a && time < b : time >= a || time < b)
+      })
+    : p.from === p.until ||
+      (p.from < p.until ? time >= p.from && time < p.until : time >= p.from || time < p.until)
+  const daily =
+    (plan?.minutes ?? (d.getDay() % 6 === 0 ? p.weekend : p.minutes)) +
+    (p.bonusDay === key ? p.bonus : 0)
   const left = Math.max(0, daily * 60 - used)
   const wait = Math.max(0, Math.ceil((p.breakUntil - now) / 1000))
   const reason = p.blocked

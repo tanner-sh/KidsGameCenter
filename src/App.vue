@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, defineAsyncComponent } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import {
   History,
   Heart,
@@ -32,12 +32,44 @@ import {
 } from './platform'
 import Animal from './Animal.vue'
 import Cover from './Cover.vue'
-import Parent from './Parent.vue'
+import {
+  allowed,
+  gameLimit,
+  difficulty,
+  mode,
+  offline,
+  playing,
+  opened,
+  resetRound,
+  stars,
+  badges,
+  shop,
+  message,
+} from './platform'
+import { request } from './client'
+import { update, upgrade } from './offline'
+const rewards = ref(false)
+async function switchPlayer() {
+  await sync()
+  await sync('list')
+}
+async function manage() {
+  await sync()
+  location.href = '/parent'
+}
+async function buy(item: string) {
+  try {
+    await request('buy', { id: p.id, item })
+    await sync()
+    alert('兑换成功，请找家长领取')
+  } catch (e: any) {
+    alert(e.message)
+  }
+}
 import { limits, tick } from './rules'
 import { load } from './offline'
 const current = ref<Game>(),
   paused = ref(false),
-  parent = ref(false),
   category = ref('全部游戏'),
   round = ref(0)
 const tabs = [
@@ -50,12 +82,10 @@ const tabs = [
 ] as const
 const visible = computed(() =>
   category.value === '最近'
-    ? p.recent
-        .map((id) => games.find((g) => g.id === id))
-        .filter((g): g is Game => !!g && !p.hidden.includes(g.id))
+    ? p.recent.map((id) => games.find((g) => g.id === id)).filter((g): g is Game => !!g && allowed(g.id))
     : games.filter(
         (g) =>
-          !p.hidden.includes(g.id) &&
+          allowed(g.id) &&
           (category.value === '全部游戏' ||
             category.value === g.category ||
             (category.value === '收藏' && p.favorites.includes(g.id))),
@@ -64,11 +94,20 @@ const visible = computed(() =>
 const clock = ref(Date.now()),
   today = computed(() => day(new Date(clock.value)))
 const status = computed(() => limits(p, totals(today.value), clock.value, today.value))
-const remaining = computed(() => status.value.left)
+const remaining = computed(() =>
+  Math.min(status.value.left, current.value ? gameLimit(current.value.id, today.value) : Infinity),
+)
+watch(remaining, (n) => {
+  if (n <= 0 && current.value && !status.value.reason) {
+    home()
+    message.value = '这类游戏今天的时间用完啦'
+  }
+})
+watch(resetRound, () => round.value++)
 const locked = computed(() => !!status.value.reason)
 const loaded = ref(false)
 const active = computed(
-  () => loaded.value && current.value && !paused.value && !parent.value && !locked.value,
+  () => loaded.value && current.value && !paused.value && !rewards.value && !locked.value,
 )
 const error = ref(false)
 const player = computed(() => {
@@ -105,6 +144,12 @@ function favorite(id: string) {
 }
 function start(g: Game) {
   if (locked.value) return
+  if (gameLimit(g.id) <= 0) {
+    message.value = '这类游戏今天的时间用完啦'
+    return
+  }
+  const counts = (p.plays[today.value] ??= {})
+  counts[g.id] = (counts[g.id] || 0) + 1
   p.recent = [g.id, ...p.recent.filter((x) => x !== g.id)].slice(0, 12)
   save()
   loaded.value = false
@@ -121,7 +166,7 @@ function home() {
   save()
 }
 watch(
-  () => current.value && p.hidden.includes(current.value.id),
+  () => current.value && !allowed(current.value.id),
   (v) => {
     if (v) home()
   },
@@ -146,21 +191,27 @@ watch(
   () => current.value?.id,
   (id) => document.body.classList.toggle('playing', !!id),
 )
-onMounted(() => {
+watch(active, (value) => {
+  playing.value = value ? current.value!.id : ''
   void sync()
-  setInterval(() => {
-    if (!parent.value && !document.hidden) void sync()
-  }, 10000)
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      parent.value = false
-      if (current.value) paused.value = true
-    } else void sync()
-    clock.value = Date.now()
-    save()
-  })
-  window.addEventListener('pagehide', save)
-  setInterval(() => {
+})
+watch(current, (g) => (opened.value = g?.id || ''))
+onMounted(() => {
+  const abort = new AbortController()
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) {
+        rewards.value = false
+        if (current.value) paused.value = true
+      } else void sync()
+      clock.value = Date.now()
+      save()
+    },
+    { signal: abort.signal },
+  )
+  window.addEventListener('pagehide', save, { signal: abort.signal })
+  const timer = setInterval(() => {
     clock.value = Date.now()
     if (active.value && !document.hidden) {
       const records = (p.usage[today.value] ??= {}),
@@ -172,23 +223,36 @@ onMounted(() => {
       save()
     }
   }, 1000)
+  onUnmounted(() => {
+    clearInterval(timer)
+    abort.abort()
+    playing.value = opened.value = ''
+    document.body.classList.remove('playing')
+  })
 })
 </script>
 <template>
-  <div v-if="!current" class="lobby" :inert="locked || parent">
+  <div v-if="!current" class="lobby" :inert="locked || rewards">
     <div class="scenery"><i></i><b></b></div>
     <main>
       <header>
-        <div class="brand">
+        <button class="brand" @click="rewards = true">
           <Animal :kind="p.avatar" wink />
           <h1>森林<span>游乐园</span></h1>
-        </div>
+        </button>
         <div class="time"><Timer />{{ Math.ceil(remaining / 60) }} 分钟</div>
         <button class="circle" aria-label="声音" @click="toggleSound">
           <Volume2 v-if="sound" /><VolumeX v-else />
         </button>
-        <button class="circle" aria-label="家长中心" @click="parent = true"><LockKeyhole /></button>
+        <button class="circle" aria-label="家长中心" @click="manage()"><LockKeyhole /></button>
       </header>
+      <div
+        style="display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap"
+      >
+        <button @click="rewards = true">{{ p.name }} · ⭐ {{ stars }} · 我的奖励</button
+        ><span v-if="offline">离线游玩</span
+        ><button v-if="message" @click="message = ''">{{ message }} ×</button>
+      </div>
       <nav>
         <button
           v-for="[name, icon] in tabs"
@@ -244,7 +308,12 @@ onMounted(() => {
       <button class="circle" aria-label="暂停" @click="paused = true"><Pause /></button>
     </header>
     <div class="stage" :inert="!active">
-      <component :is="player" :key="round + '-' + p.level" :paused="!active" :level="p.level" />
+      <component
+        :is="player"
+        :key="round + '-' + difficulty(current.id)"
+        :paused="!active"
+        :level="difficulty(current.id)"
+      />
       <div v-if="!loaded && !error" class="center">正在打开…</div>
       <div v-if="error" class="center">请联网下载游戏后重试</div>
     </div>
@@ -265,16 +334,34 @@ onMounted(() => {
       <Animal kind="bunny" />
       <h2>小眼睛要休息啦</h2>
       <p>{{ status.reason }}</p>
-      <button class="primary" @click="parent = true"><LockKeyhole />家长中心</button>
+      <button v-if="mode === 'shared'" @click="switchPlayer">切换玩家</button>
+      <button class="primary" @click="manage()"><LockKeyhole />家长中心</button>
     </div>
   </div>
-  <Parent
-    v-if="parent"
-    @close="
-      () => {
-        parent = false
-        if (current && p.hidden.includes(current.id)) home()
-      }
-    "
-  />
+  <div class="veil" v-if="rewards">
+    <div class="panel mini">
+      <h2>{{ p.name }} · ⭐ {{ stars }}</h2>
+      <p>今天玩了 {{ Math.floor(totals() / 60) }} 分钟</p>
+      <div
+        v-for="g in games.filter((x) => p.usage[day()]?.[x.id] || p.others[day()]?.[x.id])"
+        :key="g.id"
+      >
+        {{ g.name }} ·
+        {{ Math.ceil(((p.usage[day()]?.[g.id] || 0) + (p.others[day()]?.[g.id] || 0)) / 60) }} 分钟
+      </div>
+      <p>{{ badges.join(' · ') || '完成拼图可以获得徽章哦' }}</p>
+      <button
+        class="secondary"
+        v-for="i in shop"
+        :key="i.id"
+        :disabled="stars < i.cost || offline"
+        @click="buy(i.id)"
+      >
+        {{ i.name }} · {{ i.cost }} ⭐ 兑换
+      </button>
+      <button v-if="mode === 'shared'" class="secondary" @click="switchPlayer">切换玩家</button>
+      <button v-if="update" @click="upgrade">安装新版本</button
+      ><button class="primary" @click="rewards = false">回到大厅</button>
+    </div>
+  </div>
 </template>

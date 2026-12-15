@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { badge } from '../../platform'
 import { computed, ref } from 'vue'
 import Animal from '../../Animal.vue'
 import { progressKey, animals, note, type PlayProps } from '../../platform'
@@ -34,6 +35,7 @@ function tap(i: number) {
     selected.value = -1
   }
   localStorage[key] = JSON.stringify({ pieces: pieces.value, kind: kind.value })
+  if (solved.value) badge('拼图小能手')
   note(solved.value ? 960 : 540)
 }
 </script>

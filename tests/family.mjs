@@ -1,72 +1,146 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
-const url = process.env.URL || 'http://localhost:18084/'
-const key = process.env.TEST_KEY
-if (!key || !['localhost', '127.0.0.1'].includes(new URL(url).hostname))
-  throw Error('Use a clean localhost test server with TEST_KEY')
-const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
+import { fixture } from './fixture.mjs'
+import { DatabaseSync } from 'node:sqlite'
+import { readdirSync, copyFileSync, mkdirSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+const { server, url, code, password, post, pair, dir } = await fixture()
+const b = await chromium.launch({ channel: 'chrome' })
+const a = await b.newPage({ viewport: { width: 390, height: 844 } }),
+  c = await b.newPage({ viewport: { width: 744, height: 1133 }, hasTouch: true })
+const errors = []
+for (const p of [a, c]) {
+  p.setDefaultTimeout(6000)
+  p.on('pageerror', (e) => {
+    console.error(e)
+    errors.push(e.message)
+  })
+  p.on('response', async (r) => {
+    if (r.status() >= 400) console.log(r.url(), r.status())
+  })
+}
+const tap = (p, name) => p.getByRole('button', { name, exact: true }).first().click()
+const text = (p, t) => p.getByText(t, { exact: true }).first().waitFor()
 try {
-  const [a, c] = await Promise.all([b.newPage(), b.newPage()])
-  async function parents(page, first = false) {
-    await page.getByRole('button', { name: '家长中心' }).last().click()
-    for (const n of first ? '12341234' : '1234')
-      await page.locator('.pad').getByText(n, { exact: true }).click()
-    await page.getByText('暂停所有游戏').waitFor()
-  }
-  async function close(page) {
-    await page.getByText('保存并退出').click()
-  }
-  for (const page of [a, c]) {
-    page.setDefaultTimeout(15000)
-    page.on('pageerror', console.log)
-    await page.goto(url)
-    await page.waitForFunction(() => navigator.serviceWorker.controller != null)
-    await parents(page, true)
-    await page.getByText('家庭', { exact: true }).click()
-    if (page === a) {
-      await page.getByText('添加孩子').click()
-      await page.getByLabel('昵称').fill('测试兔')
-    }
-    await page.getByPlaceholder('服务器家庭密钥').fill(key)
-    await page.getByText('配对这台设备').click()
-    await page.getByText(/已同步/).waitFor()
-    if (page === c) {
-      await page.getByLabel('当前孩子').selectOption({ label: '测试兔' })
-      await page.getByText('设备', { exact: true }).click()
-      await page.getByText('全部下载').click()
-      await page.getByText('下载完成').waitFor()
-    }
-    await close(page)
-  }
+  await a.goto(url + 'parent')
+  await a.getByPlaceholder('家长用户名').fill('测试家长')
+  await a.getByPlaceholder(/密码，/).fill(password)
+  await a.getByPlaceholder('初始化码').fill(code)
+  await tap(a, '继续')
+  const recovery = await a.locator('code').innerText()
+  await tap(a, '我已保存')
+  await tap(a, '添加第一个孩子')
+  await a.getByLabel('昵称').fill('小兔')
+  await tap(a, '保存档案')
+  await tap(a, '设备')
+  await tap(a, '生成配对码')
+  const short = await a
+    .locator('h2')
+    .filter({ hasText: /^\d{6}$/ })
+    .innerText()
+  await c.goto(url)
+  await c.getByPlaceholder('六位配对码').fill(short)
+  await tap(c, '申请绑定')
+  await tap(a, '审核设备')
+  await a.getByLabel(/允许离线/).check()
+  await tap(a, '确认绑定')
+  await c.waitForSelector('.tile')
+  assert.equal(await c.locator('.tile').count(), 13)
+  await post(c, 'dashboard', {}, 401)
+  await post(c, 'claim', { code: short, name: 'dup' }, 400)
+  await tap(a, '首页')
   await c.locator('.tile').first().click()
-  await c.waitForTimeout(2200)
-  await parents(a)
-  await a.getByText('暂停所有游戏').click()
-  await close(a)
-  await c.getByText('家长暂停了游戏').waitFor()
-  console.log('remote pause ok')
-  await parents(a)
-  await a.getByText('暂停所有游戏').click()
-  await close(a)
-  await c.getByText('继续玩').waitFor()
-  await c.getByLabel('回到大厅').last().click()
-  await a.reload()
-  await a.waitForFunction(() =>
-    JSON.stringify(JSON.parse(localStorage.children)[1].others).includes('bubble'),
-  )
-  console.log('remote usage ok')
+  await c.waitForSelector('.stage .bubbles')
+  await c.waitForTimeout(2500)
+  await tap(a, '暂停游戏')
+  await text(c, '家长暂停了游戏')
+  await tap(a, '恢复游戏')
+  await text(c, '继续玩')
+  await tap(c, '继续玩')
+  await tap(c, '回到大厅')
+  console.log('pair, roles, pause OK')
+  const dash = await post(a, 'dashboard')
+  assert.ok(dash.usage[0].seconds >= 1)
+  const kid = dash.children[0],
+    id = kid.id
+  await post(a, 'bonus', { id, amount: 10 })
+  await post(a, 'stars', { id, amount: 3 })
+  await post(a, 'shop', { name: '野餐', cost: 2 })
+  const ctx = await post(c, 'play')
+  assert.equal(ctx.profile.bonus, 10)
+  await post(c, 'buy', { id, item: ctx.shop[0].id })
+  assert.equal((await post(c, 'play')).stars, 1)
+  await post(c, 'buy', { id, item: ctx.shop[0].id }, 400)
+  await post(a, 'child', { id, profile: kid, rev: kid.rev }, 409)
+  const other = await b.newPage()
+  await pair(a, other, id, 'shared')
+  assert.equal((await post(other, 'list')).state, 'select')
+  await post(other, 'choose', { id })
+  const reply = await post(other, 'play', { id, saves: [{ slot: 'fruit-1-best', value: '42', rev: 0 }] })
+  assert.equal(reply.others[Object.keys(reply.others)[0]].bubble, dash.usage[0].seconds)
+  await c.waitForFunction((k) => localStorage[k] === '42', 'play-' + id + '-fruit-1-best')
+  await post(a, 'reset', { id, game: 'fruit' })
+  await c.waitForFunction((k) => !localStorage[k], 'play-' + id + '-fruit-1-best')
+  await post(a, 'revoke', { id: reply.device })
+  assert.equal((await post(other, 'play')).state, 'unbound')
+  const guest = await b.newPage()
+  await pair(a, guest, id, 'guest')
+  const temp = await post(guest, 'list')
+  assert.equal(temp.profile.name, '小客人')
+  assert.notEqual(temp.profile.id, id)
+  assert.equal(temp.saves.length, 0)
+  await post(guest, 'buy', { id, item: ctx.shop[0].id }, 403)
+  const secured = (await post(a, 'dashboard')).children[0]
+  await post(a, 'child', { id, rev: secured.rev, profile: secured, pattern: '1245' })
+  await pair(a, other, id, 'shared')
+  await post(other, 'choose', { id, pattern: '1111' }, 400)
+  assert.equal((await post(other, 'choose', { id, pattern: '1245' })).state, 'ready')
+  console.log('guest isolation, pattern OK')
+  console.log('shared quotas, saves, reset, shop, revoke OK')
+  await tap(a, '统计')
+  await text(a, '每日趋势')
+  await a.screenshot({ path: '/tmp/forest-report2.png', fullPage: true })
+  await tap(a, '首页')
+  await a.screenshot({ path: '/tmp/forest-home2.png' })
+  assert.ok(await a.evaluate(() => document.body.scrollWidth <= innerWidth))
+  await post(a, 'pin', { pin: '1234' })
+  await post(a, 'lock')
+  await post(a, 'dashboard', {}, 401)
+  await post(a, 'unlock', { pin: '1234' })
+  const { code: invite } = await post(a, 'invite')
+  await post(other, 'join', { name: '家长二', password, code: invite })
+  await post(other, 'invite', {}, 403)
+  await post(other, 'delete', { id, password }, 403)
+  await post(a, 'backup')
+  const backup = new DatabaseSync(dir + '/backups/' + readdirSync(dir + '/backups')[0], {
+    readOnly: true,
+  })
+  assert.equal(backup.prepare('PRAGMA integrity_check').get().integrity_check, 'ok')
+  assert.equal(backup.prepare('SELECT count(*) n FROM children').get().n, 1)
+  backup.close()
+  const date = readdirSync(dir + '/backups')[0].slice(0, 10)
+  mkdirSync(dir + '/drill/backups', { recursive: true })
+  copyFileSync(dir + '/backups/' + date + '.sqlite', dir + '/drill/backups/' + date + '.sqlite')
+  execFileSync(process.execPath, ['backend/restore.mjs', date, '--stopped'], {
+    env: { ...process.env, DATA_DIR: dir + '/drill' },
+  })
+  const restored = new DatabaseSync(dir + '/drill/family.sqlite', { readOnly: true })
+  assert.equal(restored.prepare('SELECT count(*) n FROM devices').get().n, 0)
+  assert.equal(restored.prepare('SELECT count(*) n FROM children').get().n, 1)
+  restored.close()
+  await post(a, 'recover', { code: recovery, name: '测试家长', password })
+  await post(a, 'recover', { code: recovery, name: '测试家长', password }, 400)
+  await c.waitForTimeout(500)
   await c.context().setOffline(true)
   await c.reload()
   await c.waitForSelector('.tile')
-  assert.equal(await c.locator('.tile').count(), 12)
-  for (const tile of await c.locator('.tile').all()) {
-    await tile.click()
-    await c.waitForSelector('.stage > *')
-    await c.getByText('正在打开…').waitFor({ state: 'hidden' })
-    assert.ok(!(await c.getByText(/请联网下载/).count()))
-    await c.getByLabel('回到大厅').first().click()
-  }
-  console.log('12 offline games ok')
+  assert.deepEqual(errors, [])
+  console.log('PIN, invite, recovery, backup, offline OK')
+} catch (e) {
+  for (const p of [a, c])
+    console.log((await p.locator('body').innerText()).slice(0, 350).replace(/[a-f0-9]{12,}/g, '*'))
+  throw e
 } finally {
+  server.kill()
   await b.close()
 }

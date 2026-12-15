@@ -3,12 +3,21 @@ import assert from 'node:assert/strict'
 const b = process.env.WEBKIT
   ? await webkit.launch()
   : await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
-const url = process.env.URL || 'http://localhost:5173/'
+import { fixture } from './fixture.mjs'
+const { server, url, post, password, code, pair } = await fixture()
+const parent = await b.newPage()
+await post(parent, 'setup', { name: 'admin', code, password })
 const page = await b.newPage({ viewport: { width: 1133, height: 744 }, hasTouch: true })
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 page.setDefaultTimeout(5000)
 try {
+  await parent.goto(url + 'parent')
+  await parent.getByText('添加第一个孩子').click()
+  await parent.getByText('保存档案').click()
+  await parent.getByText('已保存', { exact: false }).first().waitFor()
+  const { children } = await post(parent, 'dashboard')
+  await pair(parent, page, children[0].id)
   await page.goto(url)
   for (const [width, height] of [
     [744, 1133],
@@ -84,13 +93,10 @@ try {
     await label('回到大厅').tap()
     console.log('ok', title)
   }
-  await label('家长中心').tap()
-  for (const n of '12341234') await page.locator('.pad').getByText(n, { exact: true }).tap()
-  await page.getByText('暂停所有游戏').tap()
-  await page.getByText('保存并退出').tap()
-  await page.reload()
+  await post(parent, 'pause-all', { paused: true })
   await page.getByText('家长暂停了游戏').waitFor()
   assert.deepEqual(errors, [])
 } finally {
+  server.kill()
   await b.close()
 }

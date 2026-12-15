@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { badge } from '../../platform'
 import { ref } from 'vue'
 import Animal from '../../Animal.vue'
 import { progressKey, animals, note, type PlayProps } from '../../platform'
@@ -27,6 +28,7 @@ function flip(i: number) {
     const [a, b] = shown.value
     if (deck.value[a] === deck.value[b]) {
       done.value.push(a, b)
+      if (done.value.length === deck.value.length) badge('记忆达人')
       localStorage[key] = JSON.stringify({ deck: deck.value, done: done.value })
       note(880, 0.5)
       shown.value = []

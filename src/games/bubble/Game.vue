@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { highScore } from '../../platform'
 import { ref } from 'vue'
 import { colors, note, type PlayProps } from '../../platform'
 defineProps<PlayProps>()
@@ -9,6 +10,7 @@ function pop(i: number) {
   note(400 + Math.random() * 800)
   hits.value.push(i)
   count.value++
+  highScore('bubble', count.value)
   setTimeout(() => (hits.value = hits.value.filter((x) => x !== i)), 600)
 }
 </script>

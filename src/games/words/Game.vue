@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { badge } from '../../platform'
+const seen = new Set<string>()
 import { ref } from 'vue'
 import { profile as p, speak } from '../../platform'
 import { ChevronLeft, ChevronRight, Volume2 } from '@lucide/vue'
@@ -6,6 +8,8 @@ import Animal from '../../Animal.vue'
 const index = ref(0)
 function read(dir = 0) {
   index.value = (index.value + dir + p.words.length) % p.words.length
+  seen.add(p.words[index.value])
+  if (seen.size >= p.words.length) badge('识字小苗')
   speak(p.words[index.value])
 }
 </script>

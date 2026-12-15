@@ -1,0 +1,30 @@
+export async function request(op: string, data: unknown = {}) {
+  const res = await fetch('/api/' + op, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forest': '1' },
+    body: JSON.stringify(data),
+    signal: AbortSignal.timeout(9000),
+  })
+  const result = await res.json()
+  if (!res.ok) throw Object.assign(Error(result.error), { status: res.status })
+  return result
+}
+export function live(parent: boolean, refresh: () => void) {
+  let ws: WebSocket | undefined
+  function connect() {
+    if ((ws && ws.readyState < 2) || !navigator.onLine) return
+    ws = new WebSocket(
+      (location.protocol === 'https:' ? 'wss://' : 'ws://') +
+        location.host +
+        '/api/live' +
+        (parent ? '-parent' : ''),
+    )
+    ws.onmessage = refresh
+  }
+  connect()
+  return connect
+}
+export const symbols = ['🍎', '🌙', '🌻', '🐳', '🍀', '🚗']
+export function dateKey(d = new Date()) {
+  return new Date(+d + 8 * 3600000).toISOString().slice(0, 10)
+}

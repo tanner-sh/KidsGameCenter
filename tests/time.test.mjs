@@ -25,3 +25,12 @@ test('break and voluntary rest', () => {
   tick(b, start + 179000)
   assert.equal(b.spent, 1)
 })
+test('per-day budgets and multiple windows', () => {
+  const week = Array.from({ length: 7 }, () => ({ minutes: 5, windows: ['09:00-11:00', '18:00-20:00'] }))
+  const plan = { ...p, custom: true, week }
+  assert.equal(limits(plan, 100, now(15, 10), '').left, 200)
+  assert.ok(limits(plan, 0, now(15, 12), '').reason)
+  assert.equal(limits(plan, 0, now(15, 18), '').reason, '')
+  week[2].windows = []
+  assert.ok(limits(plan, 0, now(15, 18), '').reason)
+})

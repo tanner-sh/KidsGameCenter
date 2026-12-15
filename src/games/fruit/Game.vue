@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { badge } from '../../platform'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { note, progressKey, type PlayProps } from '../../platform'
 import Fruit from './Fruit.vue'
@@ -82,6 +83,7 @@ function advance(dt: number) {
   if (!seconds.value) {
     state.value = 'done'
     stop()
+    if (score.value >= 20) badge('水果高手')
     best.value = Math.max(best.value, score.value)
     localStorage.setItem(recordKey, String(best.value))
     note(880, 0.4)
