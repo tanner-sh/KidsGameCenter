@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 480">
+<path fill="#b8e792" d="M0 88Q160 78 363 300Q840 448 1200 60V480H0"/>
+<path fill="#94d581" d="M0 320Q420 168 669 382Q940 258 1200 225V480H0"/>
+<g id="t"><path fill="#b68143" d="M19 156L10 357H46L39 156"/><path fill="#61ba70" d="M-36 209Q-60 173 -29 134Q-34 94 -4 76Q23 4 59 70Q98 96 84 137Q114 194 73 219Q30 246 -36 209"/><path d="M26 204l-3-90m1 65l-25-30m25 5l28-27" fill="none" stroke="#409f60" stroke-width="9" stroke-linecap="round"/></g>
+<use href="#t" transform="translate(1156 -24)"/>
+<path fill="#c5eb85" d="M0 303Q420 548 1200 311V480H0"/>
+<path fill="#a4df67" d="M0 356Q175 352 286 480H0M1200 350Q980 350 881 480H1200"/>
+<g id="f" fill="white"><circle cx="0" cy="-9" r="7"/><circle cx="9" cy="-2" r="7"/><circle cx="-9" cy="-2" r="7"/><circle cx="-6" cy="8" r="7"/><circle cx="6" cy="8" r="7"/><circle r="6" fill="#ffb22c"/></g>
+<use href="#f" x="38" y="412"/><use href="#f" x="110" y="455"/><use href="#f" x="1148" y="421"/><use href="#f" x="1059" y="462"/>
+</svg>
