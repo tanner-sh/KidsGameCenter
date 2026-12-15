@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Fruit from './games/fruit/Fruit.vue'
 import Animal from './Animal.vue'
 defineProps<{ id: string; kind: string }>()
 const rainbow = ['#ff686a', '#ff9b32', '#ffdc46', '#84da64', '#50cfee', '#7186ff', '#cb89f0']
@@ -38,7 +39,14 @@ const rainbow = ['#ff686a', '#ff9b32', '#ffdc46', '#84da64', '#50cfee', '#7186ff
         stroke-width="2"
       />
     </g>
-    <g v-if="id === 'memory'" stroke="#96594a" stroke-width="3.5">
+    <g v-if="id === 'fruit'">
+      <Fruit :type="1" transform="translate(77 110) rotate(-24) scale(.82)" />
+      <Fruit :type="2" transform="translate(247 77) rotate(18) scale(.78)" />
+      <Fruit :type="0" cut transform="translate(151 82) rotate(-20) scale(1.38)" />
+      <Fruit :type="0" cut transform="translate(168 116) rotate(160) scale(1.38)" />
+      <path d="M28 154 Q166 95 303 33 Q172 112 28 154" fill="#fff" />
+    </g>
+    <g v-else-if="id === 'memory'" stroke="#96594a" stroke-width="3.5">
       <g
         v-for="(k, i) in ['chick', 'bunny', 'bunny']"
         :key="k + i"

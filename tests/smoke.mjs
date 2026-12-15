@@ -45,6 +45,20 @@ try {
         return c?.getContext('2d').getImageData(900, 550, 1, 1).data[3] > 0
       })
     }
+    if (title.includes('切水果')) {
+      const field = await page.locator('.orchard').boundingBox()
+      const y = field.y + (field.height * 310) / 600
+      await page.mouse.move(field.x + 10, y)
+      await page.mouse.down()
+      await page.mouse.move(field.x + field.width - 10, y)
+      await page.mouse.up()
+      await page.getByText('⭐ 6 分', { exact: true }).waitFor()
+      await label('暂停').tap()
+      const remaining = await page.locator('.hud span').last().textContent()
+      await page.waitForTimeout(1100)
+      assert.equal(await page.locator('.hud span').last().textContent(), remaining)
+      await page.getByText('继续玩').tap()
+    }
     if (title.includes('双人')) {
       await label('左边星星').tap()
       await label('右边星星').tap()
