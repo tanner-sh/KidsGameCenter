@@ -46,7 +46,7 @@ import {
   shop,
   message,
 } from './platform'
-import { request } from './client'
+import { request, enterParent } from './client'
 import { update, upgrade } from './offline'
 const rewards = ref(false)
 async function switchPlayer() {
@@ -55,7 +55,7 @@ async function switchPlayer() {
 }
 async function manage() {
   await sync()
-  location.href = '/parent'
+  await enterParent()
 }
 async function buy(item: string) {
   try {

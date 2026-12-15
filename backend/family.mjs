@@ -165,6 +165,8 @@ function event(id, kind, label, amount) {
 }
 export function player(op, b, c, push) {
   const { device: d, now, did, ip, cookie } = c
+  // Entering the game page must also lock any parent session in this browser.
+  if (op === 'list' && c.user && !c.locked) run('UPDATE sessions SET locked=1 WHERE token=?', c.sid)
   if (op === 'claim') {
     check(!d, '请先解除这台设备的原绑定')
     throttle('pair' + ip)

@@ -1,1 +1,1 @@
-{"name":"森林游乐园 · 家长中心","short_name":"家长中心","id":"/parent","start_url":"/parent","scope":"/","lang":"zh-CN","display":"standalone","theme_color":"#14674e","background_color":"#f1f5ef","icons":[{"src":"/icon.png","sizes":"512x512","type":"image/png"}]}
+{"name":"森林游乐园 · 家长中心","short_name":"家长中心","id":"/parent","start_url":"/","scope":"/","lang":"zh-CN","display":"standalone","theme_color":"#14674e","background_color":"#f1f5ef","icons":[{"src":"/icon.png","sizes":"512x512","type":"image/png"}]}

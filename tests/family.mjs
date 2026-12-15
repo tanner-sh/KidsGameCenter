@@ -39,6 +39,7 @@ try {
     .filter({ hasText: /^\d{6}$/ })
     .innerText()
   await c.goto(url)
+  await tap(c, '我要玩游戏')
   await c.getByPlaceholder('六位配对码').fill(short)
   await tap(c, '申请绑定')
   await tap(a, '审核设备')

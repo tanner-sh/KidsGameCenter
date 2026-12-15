@@ -9,7 +9,8 @@
     "test": "node --test tests/*.test.mjs",
     "test:ui": "node tests/smoke.mjs",
     "test:family": "node tests/family.mjs",
-    "test:accounts": "node tests/accounts.mjs"
+    "test:accounts": "node tests/accounts.mjs",
+    "test:entry": "node tests/entry.mjs"
   },
   "dependencies": {
     "@lucide/vue": "^1.92.0",

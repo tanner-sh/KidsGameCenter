@@ -63,7 +63,13 @@ export async function auth(op, b, c) {
     return { ok: true }
   }
   const initialized = !!one('SELECT id FROM users')
-  if (op === 'status') return { initialized, logged: !!user && !locked, pin: !!user?.pin }
+  if (op === 'status')
+    return {
+      initialized,
+      logged: !!user && !locked,
+      pin: !!user?.pin,
+      bound: !!c.device || !!one('SELECT 1 FROM codes WHERE claim=? AND expires>?', c.did, now),
+    }
   if (op === 'logout') {
     run('DELETE FROM sessions WHERE token=?', sid)
     cookie('parent', '', 0)

@@ -76,6 +76,7 @@ async function refresh() {
     })
     if (seq !== sequence) return
     dashboard.value = data
+    localStorage.lastMode = 'parent'
     if (!connect)
       connect = live(true, () => {
         if (dashboard.value) void refresh()
@@ -162,10 +163,16 @@ function confirmAction(op: string, b: any, label: string) {
   if (confirm(label)) void mutate(op, b)
 }
 async function toGames() {
-  if (dashboard.value) await request('lock')
-  location.href = '/'
+  try {
+    await request('lock')
+    localStorage.lastMode = 'play'
+    location.replace(dashboard.value ? '/?view=play' : '/')
+  } catch {
+    error.value = '未能锁定家长权限，请联网后重试'
+  }
 }
 function lock(logout = false) {
+  if (logout) localStorage.removeItem('lastMode')
   adminPassword.value = clearText.value = ''
   dashboard.value = null
   sequence++
@@ -258,7 +265,7 @@ onMounted(() => {
     if (e.persisted) location.reload()
   })
   window.addEventListener('pagehide', () => {
-    if (dashboard.value)
+    if (dashboard.value && status.value.bound)
       void fetch('/api/lock', {
         method: 'POST',
         headers: { 'X-Forest': '1' },
@@ -283,7 +290,7 @@ onMounted(() => {
   <div class="parents">
     <div class="wrap">
       <div class="top">
-        <a href="/" @click.prevent="toGames">‹ 游戏大厅</a><b>森林游乐园</b
+        <button @click="toGames">{{ user ? '进入游戏' : '‹ 返回首页' }}</button><b>森林游乐园</b
         ><button v-if="user" @click="lock()">锁定</button>
       </div>
       <div class="alert" v-if="error || notice" @click="error = notice = ''">
@@ -334,8 +341,7 @@ onMounted(() => {
       <section v-else-if="recovery" class="box login">
         <h2>请保存一次性恢复码</h2>
         <p>忘记密码时可用它重设。请保存在孩子无法访问的位置。</p>
-        <code>{{ recovery }}</code
-        ><button class="green" @click="recovery = ''">我已保存</button>
+        <code>{{ recovery }}</code><button class="green" @click="recovery = ''">我已保存</button>
       </section>
       <template v-else>
         <div class="line heading">
@@ -535,8 +541,8 @@ onMounted(() => {
               </p>
               <div class="row">
                 <button @click="mutate('pause-device', { id: d.id, paused: !d.paused })">
-                  {{ d.paused ? '恢复设备' : '暂停设备' }}</button
-                ><button @click="openDevice(d)">修改</button
+                  {{ d.paused ? '恢复设备' : '暂停设备' }}</button><button @click="openDevice(d)">
+                  修改</button
                 ><button @click="confirmAction('revoke', { id: d.id }, '撤销这台设备的授权？')">
                   解绑
                 </button>

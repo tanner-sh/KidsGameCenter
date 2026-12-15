@@ -28,3 +28,13 @@ export const symbols = ['🍎', '🌙', '🌻', '🐳', '🍀', '🚗']
 export function dateKey(d = new Date()) {
   return new Date(+d + 8 * 3600000).toISOString().slice(0, 10)
 }
+
+export async function enterParent() {
+  try {
+    // A different tab may have signed in since this device entered play mode.
+    await request('lock')
+    location.replace('/?view=parent')
+  } catch {
+    alert('请联网后进入家长中心')
+  }
+}
