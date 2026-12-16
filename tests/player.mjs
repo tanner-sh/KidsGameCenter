@@ -31,7 +31,7 @@ export async function player() {
     await f.post(admin, 'login', { name: 'admin', password: f.password })
     await f.pair(admin, page, id)
     async function start() {
-      await page.locator('.tile').click()
+      await page.locator('.tile').first().click()
       await page.waitForSelector('.game-host[data-load-ms]')
     }
     return { ...f, admin, id, page, close, errors, click, start }

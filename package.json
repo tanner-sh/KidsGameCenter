@@ -13,6 +13,7 @@
     "test:entry": "node tests/entry.mjs",
     "test:runtime": "node tests/runtime.mjs",
     "test:ludo": "node tests/ludo.mjs",
+    "test:bowling": "node tests/bowling.mjs",
     "test:perf": "node tests/performance.mjs"
   },
   "dependencies": {

@@ -16,6 +16,7 @@ import {
   Play,
   RotateCcw,
   Rocket,
+  Sparkles,
 } from '@lucide/vue'
 import GameHost from './runtime/GameHost.vue'
 
@@ -70,8 +71,10 @@ const current = ref<Game>(),
   round = ref(0)
 const fruit = games[0]
 const ludo = byId.get('ludo')
+const bowling = byId.get('bowling')
 const available = computed(() => allowed(fruit.id))
 const ludoAvailable = computed(() => !!ludo && allowed(ludo.id))
+const bowlingAvailable = computed(() => !!bowling && allowed(bowling.id))
 import { provide } from 'vue'
 import { optionsKey } from './games/fruit/options'
 provide(optionsKey, { gesture, timed, home })
@@ -295,9 +298,28 @@ onMounted(() => {
               </button>
             </div>
           </article>
+
+          <article v-if="bowling && bowlingAvailable" class="game-card card-bowling">
+            <div class="card-head">
+              <span class="card-emoji" aria-hidden="true">🎳</span>
+              <div>
+                <h2>星际保龄球</h2>
+                <p class="card-sub">霓虹 3D 球道 · 能量护栏 · 一划全中</p>
+              </div>
+            </div>
+            <div class="ludo-tags">
+              <span>🌱 萌芽6瓶护栏</span>
+              <span>⚡ 标准10瓶挑战</span>
+            </div>
+            <div class="choices">
+              <button class="tile neon-launch" @click="openGame(bowling)">
+                <Sparkles />进入霓虹球道
+              </button>
+            </div>
+          </article>
         </div>
 
-        <p v-if="!available && !ludoAvailable" class="empty-msg">游戏暂未开放</p>
+        <p v-if="!available && !ludoAvailable && !bowlingAvailable" class="empty-msg">游戏暂未开放</p>
         <button class="notice" v-if="message" @click="message = ''">{{ message }} ×</button>
       </section>
     </main>
@@ -504,6 +526,12 @@ h1 span {
   color: #f4f7ff;
   box-shadow: 0 16px 36px rgba(11, 16, 41, 0.36);
 }
+.card-bowling {
+  background: radial-gradient(circle at 18% 16%, #2b1566 0%, #111848 56%, #070b1f 100%);
+  border-color: rgba(56, 245, 255, 0.72);
+  color: #f4f7ff;
+  box-shadow: 0 16px 36px rgba(7, 11, 31, 0.42);
+}
 .card-head {
   display: flex;
   align-items: center;
@@ -524,6 +552,10 @@ h1 span {
   background: rgba(255, 209, 71, 0.18);
   border: 2px solid rgba(255, 209, 71, 0.4);
 }
+.card-bowling .card-emoji {
+  background: rgba(56, 245, 255, 0.18);
+  border: 2px solid rgba(56, 245, 255, 0.48);
+}
 .game-card h2 {
   margin: 0;
   font-size: clamp(22px, 3.2vmin, 30px);
@@ -531,6 +563,9 @@ h1 span {
 }
 .card-ludo h2 {
   color: #ffe066;
+}
+.card-bowling h2 {
+  color: #38f5ff;
 }
 .card-sub {
   margin: 4px 0 0;
@@ -603,6 +638,16 @@ h1 span {
   box-shadow:
     0 5px #b85b00,
     0 10px 22px rgba(255, 165, 59, 0.34),
+    inset 0 2px #ffffff88;
+}
+.choices .neon-launch {
+  background: linear-gradient(135deg, #22f2ff, #a349ff);
+  color: #070b1f;
+  border-color: #c8fcff;
+  text-shadow: none;
+  box-shadow:
+    0 5px #4e2299,
+    0 10px 22px rgba(56, 245, 255, 0.34),
     inset 0 2px #ffffff88;
 }
 .empty-msg {

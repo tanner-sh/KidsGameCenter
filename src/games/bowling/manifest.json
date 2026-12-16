@@ -1,0 +1,28 @@
+{
+  "id": "bowling",
+  "name": "星际保龄球",
+  "kind": "bowling",
+  "category": "动动手",
+  "bg": "#070b1f",
+  "hint": "向上一划，击倒霓虹太空瓶",
+  "order": 2,
+  "version": "1.0.0",
+  "engine": "three",
+  "age": 3,
+  "orientation": "any",
+  "input": ["touch", "mouse", "keyboard"],
+  "difficulty": [1, 2],
+  "offline": true,
+  "multiplayer": false,
+  "achievements": ["初次开球", "星际全中", "补中能手", "双连全中", "银河高手"],
+  "schemaVersion": 1,
+  "slots": {
+    "progress": "json",
+    "best": "max",
+    "strikesbest": "max"
+  },
+  "performance": {
+    "targetFPS": 60,
+    "fallbackFPS": 30
+  }
+}
