@@ -185,3 +185,23 @@
 .parents .box img {
   justify-self: center;
 }
+.game-prefs {
+  padding: 10px 0;
+  border-top: 1px solid #cbdcd5;
+}
+.game-prefs details {
+  margin: 6px 0;
+  padding: 10px;
+  background: #eef8f3;
+  border-radius: 14px;
+}
+.round-summary {
+  padding: 12px 14px;
+  border-radius: 15px;
+  background: #eff8f4;
+  margin: 10px 0;
+}
+.round-summary p {
+  margin: 6px 0;
+  font-variant-numeric: tabular-nums;
+}

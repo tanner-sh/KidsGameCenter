@@ -117,32 +117,69 @@ function submit() {
       >
       <label>允许摄像头手势<input type="checkbox" v-model="p.camera" /></label>
       <p>视频只在设备上处理。每日分钟填 0 表示跟随总额度。</p>
-      <div v-for="g in games" :key="g.id" class="line">
-        <label
-          ><input
-            type="checkbox"
-            :checked="!p.hidden.includes(g.id)"
-            @change="
-              p.hidden = p.hidden.includes(g.id)
-                ? p.hidden.filter((id) => id !== g.id)
-                : [...p.hidden, g.id]
-            "
-          />{{ g.name }}</label
-        >
-        <div class="row">
-          <input
-            type="number"
-            :aria-label="g.name + '每日分钟'"
-            v-model.number="p.options[g.id].minutes"
-          />
-          <select v-model="p.options[g.id].level">
-            <option :value="0">默认</option>
-            <option v-for="level in g.difficulty" :key="level" :value="level">
-              {{ ['', '轻松', '挑战'][level] || '难度 ' + level }}
-            </option>
-          </select>
+      <section v-for="g in games" :key="g.id" class="game-prefs">
+        <div class="line">
+          <label
+            ><input
+              type="checkbox"
+              :checked="!p.hidden.includes(g.id)"
+              @change="
+                p.hidden = p.hidden.includes(g.id)
+                  ? p.hidden.filter((id) => id !== g.id)
+                  : [...p.hidden, g.id]
+              "
+            />{{ g.name }}</label
+          >
+          <div class="row">
+            <input
+              type="number"
+              :aria-label="g.name + '每日分钟'"
+              v-model.number="p.options[g.id].minutes"
+            />
+            <select v-model="p.options[g.id].level">
+              <option :value="0">默认</option>
+              <option v-for="level in g.difficulty" :key="level" :value="level">
+                {{ ['', '轻松', '挑战'][level] || '难度 ' + level }}
+              </option>
+            </select>
+          </div>
         </div>
-      </div>
+        <details>
+          <summary>{{ g.name }} · 玩法与辅助</summary>
+          <label
+            >{{ g.id === 'bowling' ? '辅助瞄准和补中提示' : '自适应提示' }}
+            <input
+              type="checkbox"
+              :checked="p.options[g.id].assist !== false"
+              @change="p.options[g.id].assist = p.options[g.id].assist === false"
+          /></label>
+          <label
+            >允许{{ g.id === 'fruit' ? '计时挑战' : g.id === 'ludo' ? '竞速比赛' : '亲子对战' }}
+            <input
+              type="checkbox"
+              :checked="p.options[g.id].competition !== false"
+              @change="p.options[g.id].competition = p.options[g.id].competition === false"
+          /></label>
+          <label>低刺激模式<input type="checkbox" v-model="p.options[g.id].calm" /></label>
+          <label v-if="g.id !== 'fruit'"
+            >加快回合动画<input type="checkbox" v-model="p.options[g.id].fast"
+          /></label>
+          <template v-if="g.id === 'bowling'">
+            <label
+              >跟随镜头<input
+                type="checkbox"
+                :checked="p.options[g.id].cameraMotion !== false"
+                @change="p.options[g.id].cameraMotion = p.options[g.id].cameraMotion === false"
+            /></label>
+            <label
+              >全中慢动作<input
+                type="checkbox"
+                :checked="p.options[g.id].slowmo !== false"
+                @change="p.options[g.id].slowmo = p.options[g.id].slowmo === false"
+            /></label>
+          </template>
+        </details>
+      </section>
     </template>
     <button class="green" @click="submit">保存档案</button>
   </section>

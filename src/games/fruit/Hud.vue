@@ -1,6 +1,8 @@
 <script setup lang="ts">
 defineProps<{
   state: 'ready' | 'playing' | 'done'
+  mission: boolean
+  restored: boolean
   score: number
   seconds: number
   timed: boolean
@@ -20,22 +22,30 @@ defineEmits<{ finish: []; toggleBig: [] }>()
 <template>
   <div class="hud">
     <b>⭐ {{ score }} 分</b><b v-if="timed" :class="{ rush: seconds <= 10 }">{{ seconds }} 秒</b
-    ><button v-else-if="state === 'playing'" @click="$emit('finish')">收获结算</button
-    ><b v-else>最高 {{ allTime }}</b>
+    ><button v-else-if="!mission && state === 'playing'" @click="$emit('finish')">收获结算</button
+    ><b v-else-if="!mission">最高 {{ allTime }}</b>
   </div>
-  <div class="guide" v-if="state === 'ready'">
-    <strong>{{ gesture ? (connected ? '挥手切开西瓜' : '正在准备手势识别…') : '划过西瓜，开始吧！' }}</strong>
-    <small>{{ gesture ? '张开手掌挥动，握拳停下 · 画面仅在本机处理' : notice || '一笔切中多个，连切加分' }}</small>
+  <div v-if="mission && restored && state === 'ready'" class="guide">已接上进度，继续切吧</div>
+  <div class="guide" v-else-if="!mission && state === 'ready'">
+    <strong>{{
+      gesture ? (connected ? '挥手切开西瓜' : '正在准备手势识别…') : '划过西瓜，开始吧！'
+    }}</strong>
+    <small>{{
+      gesture ? '张开手掌挥动，握拳停下 · 画面仅在本机处理' : notice || '一笔切中多个，连切加分'
+    }}</small>
   </div>
-  <div class="tutor" v-if="showHint && state === 'ready' && !gesture" aria-hidden="true"><i>👆</i></div>
-  <div class="opts" v-if="state === 'ready'">
+  <div class="tutor" v-if="!mission && showHint && state === 'ready' && !gesture" aria-hidden="true">
+    <i>👆</i>
+  </div>
+  <div class="opts" v-if="!mission && state === 'ready'">
     <button :aria-pressed="big" @click="$emit('toggleBig')">大水果：{{ big ? '开' : '关' }}</button>
   </div>
   <div class="power" v-else-if="state === 'playing'">
-    <small v-if="waveName">{{ waveName }}</small
-    >{{ power || notice }}
+    <small v-if="waveName">{{ waveName }}</small>{{ power || notice }}
   </div>
-  <div class="basket" v-if="easy && state === 'playing'" :key="basket" :class="{ wobble: basket }">🧺</div>
+  <div class="basket" v-if="easy && state === 'playing'" :key="basket" :class="{ wobble: basket }">
+    🧺
+  </div>
 </template>
 <style scoped>
 .hud,

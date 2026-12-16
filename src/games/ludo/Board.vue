@@ -7,9 +7,13 @@ export const PALETTE = [
   { fill: '#56e39f', dark: '#1a9e60', glow: 'rgba(86,227,159,0.35)', name: '翡翠绿', shape: 'diamond' },
 ]
 
-export const THEME_STYLES: Record<string, { name: string; stops: [string, string, string]; accent: string }> = {
+export const THEME_STYLES: Record<
+  string,
+  { name: string; stops: [string, string, string]; accent: string }
+> = {
   cosmos: { name: '🌌 银河星海', stops: ['#1d2a64', '#10183e', '#080c22'], accent: '#7da2ff' },
   candy: { name: '🪐 糖果土星', stops: ['#4c2368', '#2a164a', '#160b2b'], accent: '#ff9de2' },
+  aurora: { name: '🌠 极光湾', stops: ['#0c7568', '#34417b', '#210c43'], accent: '#77ffe1' },
   sunset: { name: '☀️ 阳光星云', stops: ['#174b69', '#122f4d', '#0b1b33'], accent: '#ffd166' },
 }
 
@@ -18,6 +22,7 @@ export const SHIP_META = [
   { id: 'ufo', icon: '🛸', label: '小飞碟' },
   { id: 'whale', icon: '🐳', label: '星际鲸' },
   { id: 'comet', icon: '☄️', label: '彩虹星' },
+  { id: 'saturn', icon: '🪐', label: '环星号' },
 ]
 </script>
 <script setup lang="ts">
@@ -37,7 +42,7 @@ import {
   isSafe,
   isMystery,
   isStarTile,
-  advance,
+  route,
 } from '../../../shared/ludo.mjs'
 
 export type PlayerView = {
@@ -50,6 +55,7 @@ export type PlayerView = {
   shield?: boolean[]
   stars?: number
   boost?: boolean
+  landingShield?: boolean
   rank: number
 }
 
@@ -99,8 +105,8 @@ const wormholes = [0, 1, 2, 3].map((c) => {
   const [x2, y2] = ringCell(absolute(c, FLIGHT_TO))
   const p1 = [cx(x1), cy(y1)]
   const p2 = [cx(x2), cy(y2)]
-  const mx = (p1[0] + p2[0]) / 2 * 0.65 + 700 * 0.35
-  const my = (p1[1] + p2[1]) / 2 * 0.65 + 700 * 0.35
+  const mx = ((p1[0] + p2[0]) / 2) * 0.65 + 700 * 0.35
+  const my = ((p1[1] + p2[1]) / 2) * 0.65 + 700 * 0.35
   return { color: c, d: `M ${p1[0]} ${p1[1]} Q ${mx} ${my} ${p2[0]} ${p2[1]}` }
 })
 
@@ -129,7 +135,16 @@ const lanes = computed(() =>
 const ships = computed(() => {
   const groups = new Map<
     string,
-    { pi: number; plane: number; color: number; ship: string; shield: boolean; pos: number; gx: number; gy: number }[]
+    {
+      pi: number
+      plane: number
+      color: number
+      ship: string
+      shield: boolean
+      pos: number
+      gx: number
+      gy: number
+    }[]
   >()
   props.players.forEach((p, pi) => {
     p.pos.forEach((pos, plane) => {
@@ -204,9 +219,15 @@ const previews = computed(() => {
   if (!p) return []
   return props.movable.map((plane) => {
     const pos = p.pos[plane]
-    const to = advance(props.level, pos, props.roll)
+    const { path, final: to, mystery } = route(props.level, pos, props.roll, p.color, p.landingShield)
+    const points = path
+      .map((n) => {
+        const [x, y] = cellOf(p.color, n, plane)
+        return cx(x) + ',' + cy(y)
+      })
+      .join(' ')
     const [gx, gy] = cellOf(p.color, to, plane)
-    return { plane, x: cx(gx), y: cy(gy), color: PALETTE[p.color].fill }
+    return { plane, mystery, points, x: cx(gx), y: cy(gy), color: PALETTE[p.color].fill }
   })
 })
 </script>
@@ -239,13 +260,39 @@ const previews = computed(() => {
       <!-- 背景装饰土星与星座 -->
       <g opacity="0.22" pointer-events="none">
         <circle cx="535" cy="525" r="32" fill="#ffd166" />
-        <ellipse cx="535" cy="525" rx="62" ry="16" fill="none" stroke="#fff3b0" stroke-width="5" transform="rotate(-22 535 525)" />
+        <ellipse
+          cx="535"
+          cy="525"
+          rx="62"
+          ry="16"
+          fill="none"
+          stroke="#fff3b0"
+          stroke-width="5"
+          transform="rotate(-22 535 525)"
+        />
         <circle cx="875" cy="875" r="26" fill="#7da2ff" />
-        <ellipse cx="875" cy="875" rx="50" ry="13" fill="none" stroke="#c8dcff" stroke-width="4" transform="rotate(18 875 875)" />
+        <ellipse
+          cx="875"
+          cy="875"
+          rx="50"
+          ry="13"
+          fill="none"
+          stroke="#c8dcff"
+          stroke-width="4"
+          transform="rotate(18 875 875)"
+        />
       </g>
 
       <!-- 闪烁星星 -->
-      <circle v-for="(s, i) in stars" :key="'st-' + i" :cx="s.x" :cy="s.y" :r="s.r" fill="#ffffff" :opacity="s.o" />
+      <circle
+        v-for="(s, i) in stars"
+        :key="'st-' + i"
+        :cx="s.x"
+        :cy="s.y"
+        :r="s.r"
+        fill="#ffffff"
+        :opacity="s.o"
+      />
 
       <!-- 虫洞飞跃航线 -->
       <g opacity="0.58">
@@ -403,6 +450,16 @@ const previews = computed(() => {
 
       <!-- 落点虚影预览 -->
       <g v-for="pr in previews" :key="'pr-' + pr.plane" pointer-events="none">
+        <polyline
+          :points="pr.points"
+          stroke="#fff"
+          stroke-width="7"
+          stroke-dasharray="10 7"
+          fill="none"
+        />
+        <text :x="pr.x" :y="pr.y - 35" font-size="32" fill="white" text-anchor="middle">
+          {{ pr.mystery ? '？' : pr.plane + 1 }}
+        </text>
         <circle
           :cx="pr.x"
           :cy="pr.y"
@@ -420,7 +477,13 @@ const previews = computed(() => {
         v-for="s in ships"
         :key="s.id"
         class="ship"
-        :class="{ movable: s.movable, nudge: s.movable && nudge, bumping: s.bumping, boosting: s.boosting, home: s.home }"
+        :class="{
+          movable: s.movable,
+          nudge: s.movable && nudge,
+          bumping: s.bumping,
+          boosting: s.boosting,
+          home: s.home,
+        }"
         :style="{ transform: `translate(${s.x}px, ${s.y}px) scale(${s.scale})` }"
         :role="s.movable ? 'button' : undefined"
         :tabindex="s.movable ? 0 : undefined"
@@ -429,8 +492,22 @@ const previews = computed(() => {
         @keydown.enter.prevent="s.movable && emit('pick', s.plane)"
         @keydown.space.prevent="s.movable && emit('pick', s.plane)"
       >
-        <circle v-if="s.movable" r="56" :fill="PALETTE[s.color].fill" fill-opacity="0.22" class="pick-aura" />
-        <circle v-if="s.movable" r="46" fill="none" stroke="#ffffff" stroke-width="5" stroke-dasharray="12 8" class="pick-ring" />
+        <circle
+          v-if="s.movable"
+          r="56"
+          :fill="PALETTE[s.color].fill"
+          fill-opacity="0.22"
+          class="pick-aura"
+        />
+        <circle
+          v-if="s.movable"
+          r="46"
+          fill="none"
+          stroke="#ffffff"
+          stroke-width="5"
+          stroke-dasharray="12 8"
+          class="pick-ring"
+        />
 
         <!-- 能量泡泡护盾 -->
         <circle
@@ -444,9 +521,34 @@ const previews = computed(() => {
 
         <g class="ship-body">
           <!-- 造型 1: 外星飞碟 UFO -->
-          <template v-if="s.ship === 'ufo'">
-            <ellipse cx="0" cy="8" rx="32" ry="14" :fill="PALETTE[s.color].fill" stroke="#ffffff" stroke-width="4" />
-            <path d="M -18 4 C -18 -20 18 -20 18 4 Z" fill="#dff6ff" stroke="#ffffff" stroke-width="3.5" />
+          <path v-if="s.boosting" d="M-12 16 Q-5 72 0 82 Q12 42 12 16" fill="#ffd55f" />
+          <template v-if="s.ship === 'saturn'">
+            <circle r="26" :fill="PALETTE[s.color].fill" stroke="#fff" stroke-width="5" />
+            <ellipse
+              rx="40"
+              ry="10"
+              stroke="#ffcf55"
+              stroke-width="8"
+              fill="none"
+              transform="rotate(-22)"
+            />
+          </template>
+          <template v-else-if="s.ship === 'ufo'">
+            <ellipse
+              cx="0"
+              cy="8"
+              rx="32"
+              ry="14"
+              :fill="PALETTE[s.color].fill"
+              stroke="#ffffff"
+              stroke-width="4"
+            />
+            <path
+              d="M -18 4 C -18 -20 18 -20 18 4 Z"
+              fill="#dff6ff"
+              stroke="#ffffff"
+              stroke-width="3.5"
+            />
             <circle cx="-16" cy="9" r="3.5" fill="#ffe066" />
             <circle cx="0" cy="12" r="3.5" fill="#ffe066" />
             <circle cx="16" cy="9" r="3.5" fill="#ffe066" />
@@ -455,10 +557,24 @@ const previews = computed(() => {
           <!-- 造型 2: 星际小鲸鱼 -->
           <template v-else-if="s.ship === 'whale'">
             <path d="M -26 6 L -38 -8 L -32 14 Z" :fill="PALETTE[s.color].dark" />
-            <ellipse cx="2" cy="4" rx="28" ry="22" :fill="PALETTE[s.color].fill" stroke="#ffffff" stroke-width="4" />
+            <ellipse
+              cx="2"
+              cy="4"
+              rx="28"
+              ry="22"
+              :fill="PALETTE[s.color].fill"
+              stroke="#ffffff"
+              stroke-width="4"
+            />
             <path d="M -14 14 Q 2 24 22 14" fill="#e8f7ff" />
             <circle cx="10" cy="-2" r="3" fill="#253263" />
-            <path d="M 4 -20 Q 8 -34 14 -24" fill="none" stroke="#9be7ff" stroke-width="4" stroke-linecap="round" />
+            <path
+              d="M 4 -20 Q 8 -34 14 -24"
+              fill="none"
+              stroke="#9be7ff"
+              stroke-width="4"
+              stroke-linecap="round"
+            />
           </template>
 
           <!-- 造型 3: 彩虹流星 -->
@@ -473,7 +589,13 @@ const previews = computed(() => {
             />
             <circle cx="-6" cy="-2" r="2.6" fill="#253263" />
             <circle cx="6" cy="-2" r="2.6" fill="#253263" />
-            <path d="M -5 5 Q 0 10 5 5" fill="none" stroke="#253263" stroke-width="2.2" stroke-linecap="round" />
+            <path
+              d="M -5 5 Q 0 10 5 5"
+              fill="none"
+              stroke="#253263"
+              stroke-width="2.2"
+              stroke-linecap="round"
+            />
           </template>
 
           <!-- 默认造型: 经典小火箭 -->
@@ -498,7 +620,13 @@ const previews = computed(() => {
             <template v-else>
               <circle cx="-4.5" cy="-5" r="2.3" fill="#253263" />
               <circle cx="4.5" cy="-5" r="2.3" fill="#253263" />
-              <path d="M -4 1 Q 0 5 4 1" fill="none" stroke="#253263" stroke-width="2" stroke-linecap="round" />
+              <path
+                d="M -4 1 Q 0 5 4 1"
+                fill="none"
+                stroke="#253263"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
             </template>
           </template>
 
@@ -585,7 +713,7 @@ const previews = computed(() => {
   animation: spinBack 0.45s ease-in-out;
 }
 .ship.boosting .ship-body {
-  animation: boost 0.42s ease-out;
+  animation: warp 0.42s ease-out;
 }
 .pick-aura,
 .preview-ring {
@@ -633,6 +761,14 @@ const previews = computed(() => {
   }
   100% {
     transform: rotate(360deg) scale(1);
+  }
+}
+@keyframes warp {
+  30% {
+    transform: rotate(-22deg) scale(0.24);
+  }
+  72% {
+    transform: rotate(18deg) scale(1.25);
   }
 }
 @keyframes boost {

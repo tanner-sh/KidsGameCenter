@@ -6,6 +6,7 @@ import { assets } from '../sdk/assets'
 import { input } from '../sdk/input'
 import { note, speak, silence, play } from '../sdk/audio'
 import { storage, badge } from '../core/storage'
+import { roundTracker } from '../core/growth'
 import { profile } from '../core/profile'
 import type { Game } from '../core/registry'
 export type Viewport = { width: number; height: number }
@@ -32,6 +33,10 @@ export function context(game: Game, difficulty: number) {
   const library = assets(scope)
   const loading: Promise<unknown>[] = []
   const viewport: Viewport = { width: 0, height: 0 }
+  const beforeClose = new Set<() => void>()
+  const child = profile.id
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const round = roundTracker(game.id, clock, signal)
   const pause = () => {
     if (!running) return
     running = false
@@ -49,6 +54,16 @@ export function context(game: Game, difficulty: number) {
     loop.resume()
   }
   const destroy = () => {
+    if (signal.aborted) return
+    if (child === profile.id)
+      for (const save of beforeClose) {
+        try {
+          save()
+        } catch (e) {
+          console.error(e)
+        }
+      }
+    beforeClose.clear()
     pause()
     loop.destroy()
     clock.destroy()
@@ -58,6 +73,20 @@ export function context(game: Game, difficulty: number) {
     signal,
     progressSlot: 'progress',
     own: scope.own,
+    beforeClose: (fn: () => void) => beforeClose.add(fn),
+    round,
+    get settings() {
+      return profile.options[game.id]
+    },
+    get assist() {
+      return profile.options[game.id]?.assist !== false
+    },
+    get competition() {
+      return profile.options[game.id]?.competition !== false
+    },
+    get calm() {
+      return !!profile.options[game.id]?.calm || reduced.matches
+    },
     difficulty,
     game,
     clock,

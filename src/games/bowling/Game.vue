@@ -1,6 +1,17 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
-import { Sparkles, Play, RotateCcw, Shield, Target, Hand, Pointer, ChevronLeft, ChevronRight, Trophy } from '@lucide/vue'
+import {
+  Sparkles,
+  Play,
+  RotateCcw,
+  Shield,
+  Target,
+  Hand,
+  Pointer,
+  ChevronLeft,
+  ChevronRight,
+  Trophy,
+} from '@lucide/vue'
 import { useGame, type PlayProps } from '../../sdk'
 import * as B from '../../../shared/bowling.mjs'
 import {
@@ -13,9 +24,26 @@ import {
   type PhysicsWorld,
 } from './physics'
 import { createBowlingRenderer, type BowlingRenderer, type BallSkin, type AimOverlay } from './scene'
+import {
+  modes,
+  sweep,
+  release,
+  trajectory,
+  flick,
+  clamp,
+  drillWorld,
+  objective,
+  direction,
+  type Point,
+  type Sample,
+  type Drill,
+  type Mode,
+} from './challenges'
+import { promptVoice } from '../../sdk/audio'
 import Scoreboard from './Scoreboard.vue'
 import {
   throwSfx,
+  rollSfx,
   pinHitSfx,
   bumperSfx,
   gutterSfx,
@@ -32,6 +60,41 @@ type BowlingState = ReturnType<typeof B.createGame>
 const game = useGame()
 const props = defineProps<PlayProps>()
 
+const selection = ref<Mode>('classic')
+const seats = ref(2),
+  seat = ref(0)
+const mint = ref(false)
+const party = ref<BowlingState[]>([])
+const family = computed(() => selection.value === 'family')
+const drill = computed<Drill | null>(() =>
+  selection.value === 'classic' || selection.value === 'family' ? null : selection.value,
+)
+const attempts = ref<{ hit: boolean; pins: number; title: string; tip: string }[]>([])
+const achieved = computed(() => attempts.value.filter((a) => a.hit).length)
+const hint = ref(''),
+  target = ref(0),
+  focus = ref(false)
+const trainingGoal = ref(''),
+  aimSpin = ref(0),
+  aimSpeed = ref(9.6)
+const misses = ref(0)
+let marked: number[] = [],
+  trace: Point[] = [],
+  lastRoll: Point[] = [],
+  slow = 0,
+  rumble = 0
+type Meta = { id?: string; seconds?: number }
+type Resume = {
+  mode: Mode
+  state: BowlingState
+  seat: number
+  party: BowlingState[]
+  attempts: typeof attempts.value
+  round: Meta
+  mint: boolean
+}
+const resume = ref<Record<string, Resume>>({})
+const meta = ref<Record<number, Meta>>({})
 const screen = ref<'setup' | 'play' | 'result'>('setup')
 const level = ref<number>(props.level === 2 ? 2 : 1)
 const skin = ref<BallSkin>('cyan')
@@ -43,7 +106,22 @@ const store = computed(() => stores[level.value - 1])
 const saves = ref<(BowlingState | null)[]>([null, null])
 const savedState = computed(() => saves.value[level.value - 1])
 const bestScores = ref(stores.map((s) => s.read<number>('best') || 0))
-const bestScore = computed(() => bestScores.value[level.value - 1])
+const extraBest = ref<Record<string, number>>({})
+const bestScore = computed(() =>
+  selection.value === 'classic'
+    ? bestScores.value[level.value - 1]
+    : (extraBest.value[selection.value + level.value] ??
+      (store.value.read<number>(selection.value + 'best') || 0)),
+)
+function recordExtra(value: number) {
+  isNewRecord.value = value > bestScore.value
+  if (!isNewRecord.value) return
+  extraBest.value[selection.value + level.value] = value
+  void store.value.save(selection.value + 'best', value)
+}
+const extraKey = computed(() => (family.value ? 'family' : selection.value + 'run'))
+const previous = computed(() => resume.value[extraKey.value + level.value])
+const familyScores = computed(() => party.value.map((p) => B.scoreBoard(p.rolls, p.level).total))
 const isNewRecord = ref(false)
 
 // 阶段：ready(待投) / tapPower(两步轻点蓄力中) / rolling(球滚动) / pauseAfterRoll(结算停顿)
@@ -61,12 +139,11 @@ let renderer: BowlingRenderer | null = null
 let world: PhysicsWorld = createWorld(level.value, B.fullRack(B.configFor(level.value).pins), 0)
 let sweepTime = 0
 let powerTime = 0
-let dragActive = false
-let dragStartX = 0
-let dragStartY = 0
-let dragStartTime = 0
-let dragLastX = 0
-let dragMovedUp = false
+let pointer: number | null = null,
+  laneWidth = 1,
+  positioning = true
+let samples: Sample[] = []
+let lastRatio = 0
 let calloutTimer: (() => void) | undefined
 let nextRollTimer: (() => void) | undefined
 
@@ -78,10 +155,38 @@ const SKIN_OPTIONS: { id: BallSkin; name: string; color: string }[] = [
   { id: 'cyan', name: '极光青', color: '#22f2ff' },
   { id: 'nebula', name: '星云紫', color: '#c45cff' },
   { id: 'solar', name: '太阳金', color: '#ffb830' },
+  { id: 'jade', name: '翡翠绿', color: '#00bf83' },
+  { id: 'coral', name: '珊瑚红', color: '#ff4866' },
 ]
 
 async function loadSaved() {
   const raw = await Promise.all(stores.map((s) => s.load<unknown>('progress')))
+  for (const [i, s] of stores.entries()) {
+    const data = raw[i] as { round?: Meta } | null
+    if (data?.round) meta.value[i + 1] = data.round
+    for (const slot of ['trainingrun', 'targetrun', 'patternrun', 'sparerun', 'family']) {
+      const save = await s.load<Resume>(slot)
+      if (
+        !save ||
+        !Object.hasOwn(modes, save.mode) ||
+        save.state?.level !== i + 1 ||
+        !Array.isArray(save.attempts) ||
+        save.attempts.length >= 3 ||
+        !Array.isArray(save.party)
+      )
+        continue
+      const current = B.deserialize(JSON.stringify(save.state))
+      const players = save.party.map((p) => B.deserialize(JSON.stringify(p)))
+      if (!current || current.done || players.some((p) => !p || p.level !== i + 1)) continue
+      if (
+        slot === 'family'
+          ? save.mode !== 'family' || players.length < 2 || players.length > 4 || !players[save.seat]
+          : save.mode + 'run' !== slot
+      )
+        continue
+      resume.value[slot + (i + 1)] = { ...save, state: current, party: players as BowlingState[] }
+    }
+  }
   const parsed = raw.map((data) => B.deserialize(typeof data === 'string' ? data : JSON.stringify(data)))
   for (const [i, saved] of parsed.entries()) {
     if (!saved || saved.done || !saved.rolls.length) continue
@@ -110,26 +215,131 @@ function showCallout(text: string, kind: 'strike' | 'spare' | 'info' | 'gutter' 
   }, ms)
 }
 
+function saveExtra(done: boolean) {
+  const key = extraKey.value + level.value
+  if (done) delete resume.value[key]
+  else
+    resume.value[key] = JSON.parse(
+      JSON.stringify({
+        mode: selection.value,
+        state: state.value,
+        seat: seat.value,
+        party: party.value,
+        attempts: attempts.value,
+        round: { id: game.round.id, seconds: game.round.seconds },
+        mint: mint.value,
+      }),
+    )
+  void store.value.save(extraKey.value, resume.value[key] || null)
+}
+function makeWorld() {
+  return drill.value
+    ? drillWorld(drill.value, attempts.value.length, level.value, aimX.value)
+    : createWorld(state.value.level, state.value.standing, aimX.value)
+}
+function finishStats(players: BowlingState[]) {
+  const rolls = players.flatMap((p) => p.rolls as number[])
+  game.round.finish(modes[selection.value], {
+    rolls: rolls.length,
+    hits: rolls.filter(Boolean).length,
+    pins: rolls.reduce((sum, n) => sum + n, 0),
+    strikes: players.reduce((sum, p) => sum + p.strikes, 0),
+    spares: players.reduce((sum, p) => sum + p.spares, 0),
+  })
+}
+function nextTurn(done: boolean) {
+  nextRollTimer?.()
+  nextRollTimer = game.clock.delay(
+    () => {
+      if (done) {
+        finishSfx(isNewRecord.value)
+        screen.value = 'result'
+        renderer?.destroy()
+        renderer = null
+      } else resetWorldForCurrentTurn()
+    },
+    game.settings?.fast ? 150 : done ? 850 : 450,
+  )
+}
+function practiceResult(knocked: number[]) {
+  const goal = objective(drill.value!, attempts.value.length, world)
+  const hit = knocked.filter((id) => goal.goals.includes(id)).length >= goal.required
+  attempts.value.push({
+    hit,
+    pins: knocked.length,
+    title: goal.title,
+    tip: hint.value || '先对准光圈，再直直向上划',
+  })
+  if (hit) {
+    spareSfx()
+    renderer?.burst(0, HEAD_PIN_Z, '#ffca43', 25)
+  } else encourageSfx()
+  showCallout(hit ? '⭐ 做到了！' : '试试跟着光圈移位', hit ? 'spare' : 'info', 750)
+  const done = attempts.value.length === 3
+  if (done) {
+    game.round.finish(modes[selection.value], {
+      missions: achieved.value,
+      rolls: 3,
+      hits: attempts.value.filter((a) => a.pins).length,
+      pins: attempts.value.reduce((n, a) => n + a.pins, 0),
+    })
+    recordExtra(achieved.value)
+  }
+  saveExtra(done)
+  nextTurn(done)
+}
 function resetWorldForCurrentTurn() {
-  aimX.value = 0
-  aimAngle.value = 0
-  aimPower.value = 0.78
+  cancelDrag()
+  slow = rumble = 0
+  focus.value = false
+  aimX.value = aimAngle.value = aimSpin.value = 0
+  target.value = 0
+  aimPower.value = 0.5
+  aimSpeed.value = 9.6
   phase.value = 'ready'
-  world = createWorld(state.value.level, state.value.standing, aimX.value)
+  world = makeWorld()
+  const goal = drill.value ? objective(drill.value, attempts.value.length, world) : null
+  trainingGoal.value = goal?.title || ''
+  const show =
+    game.assist &&
+    ((turn.value.rollInFrame > 0 && state.value.standing.length < cfg.value.pins) ||
+      misses.value >= 2 ||
+      (turn.value.rollInFrame === 1 && state.value.rolls.at(-1) === 0))
+  marked = goal?.goals ?? (show ? world.pins.map((p) => p.id) : [])
+  trace = show ? lastRoll : []
+  hint.value =
+    game.assist && marked.length
+      ? direction(
+          aimX.value,
+          world.pins.filter((p) => marked.includes(p.id)),
+        )
+      : ''
+  if (family.value && turn.value.rollInFrame === 0) promptVoice('轮到' + (seat.value + 1) + '号')
+  else if (hint.value) promptVoice(hint.value.slice(2))
   renderer?.setBumpers(world.bumpers)
   renderer?.setSkin(state.value.skin as BallSkin)
 }
-
 function mountRenderer() {
   if (!canvasRef.value || !stageRef.value) return
   renderer?.destroy()
   renderer = createBowlingRenderer(canvasRef.value, state.value.skin as BallSkin)
   const rect = stageRef.value.getBoundingClientRect()
-  renderer.resize(rect.width || window.innerWidth, rect.height || window.innerHeight)
+  lastRatio = game.loop.ratio
+  renderer.resize(rect.width || window.innerWidth, rect.height || window.innerHeight, lastRatio)
   renderer.setBumpers(world.bumpers)
 }
 
 function startNewGame(chosenLevel = level.value) {
+  if (props.paused || !game.active || (family.value && !game.competition)) return
+  attempts.value = []
+  seat.value = misses.value = 0
+  lastRoll = []
+  party.value = family.value
+    ? Array.from({ length: seats.value }, () =>
+        B.createGame(chosenLevel, { skin: skin.value, control: control.value }),
+      )
+    : []
+  game.round.start()
   tapSfx()
   level.value = chosenLevel
   state.value = B.createGame(chosenLevel, { skin: skin.value, control: control.value })
@@ -138,29 +348,55 @@ function startNewGame(chosenLevel = level.value) {
   resetWorldForCurrentTurn()
   nextTick(() => {
     mountRenderer()
-    showCallout(chosenLevel === 1 ? '护栏已开启！向上一划开球' : '标准 10 瓶！瞄准球道中心', 'info', 2000)
+    if (drill.value) return
+    if (!family.value) promptVoice(control.value === 'tap' ? '先选方向，再选力度' : '向上划球')
+    showCallout(
+      control.value === 'tap'
+        ? '点一下定方向，再点一下选力度'
+        : chosenLevel === 1
+          ? '护栏已开启！向上一划开球'
+          : '标准 10 瓶！瞄准球道中心',
+      'info',
+      2000,
+    )
   })
 }
 
-function resumeSavedGame() {
-  if (!savedState.value) return
+function resumeSavedGame(extra = false) {
+  if (props.paused || !game.active) return
+  const prev = extra ? previous.value : null
+  if (extra && !prev) return
+  const saved = prev?.state ?? savedState.value
+  if (!saved || (prev?.mode === 'family' && !game.competition)) return
   tapSfx()
-  state.value = savedState.value
-  level.value = savedState.value.level
-  skin.value = savedState.value.skin as BallSkin
-  control.value = savedState.value.control as 'swipe' | 'tap'
+  selection.value = prev?.mode || 'classic'
+  state.value = B.deserialize(JSON.stringify(saved))!
+  level.value = saved.level
+  seat.value = prev?.seat || 0
+  party.value = prev ? JSON.parse(JSON.stringify(prev.party)) : []
+  seats.value = party.value.length || 2
+  attempts.value = prev ? [...prev.attempts] : []
+  mint.value = prev?.mint ?? mint.value
+  game.round.start(prev?.round || meta.value[level.value])
+  skin.value = saved.skin as BallSkin
+  control.value = saved.control as 'swipe' | 'tap'
   isNewRecord.value = false
+  lastRoll = []
+  misses.value = 0
   screen.value = 'play'
   resetWorldForCurrentTurn()
-  nextTick(() => {
-    mountRenderer()
-    showCallout(`继续第 ${turn.value.frameIndex + 1} 轮挑战！`, 'info', 1800)
-  })
+  nextTick(mountRenderer)
 }
-
 function doThrow(angle: number, speed: number, spin = 0) {
   if (phase.value !== 'ready' && phase.value !== 'tapPower') return
-  world = createWorld(state.value.level, state.value.standing, aimX.value)
+  if (props.paused || !game.active) return
+  world = makeWorld()
+  if (drill.value && game.assist)
+    hint.value = direction(
+      aimX.value,
+      world.pins.filter((p) => marked.includes(p.id)),
+    )
+  lastRoll = [{ x: aimX.value, z: 0.4 }]
   launchBall(world, { angle, speed, spin })
   phase.value = 'rolling'
   const powerNorm = Math.max(0, Math.min(1, (speed - 5.5) / 8))
@@ -170,6 +406,9 @@ function doThrow(angle: number, speed: number, spin = 0) {
 function handleRollSettled() {
   phase.value = 'pauseAfterRoll'
   const knocked = fallenPinIds(world)
+  misses.value = knocked.length ? 0 : misses.value + 1
+  if (drill.value) return practiceResult(knocked)
+  const before = turn.value.frameIndex
   const res = B.applyRoll(state.value, knocked)
   state.value = res.state
 
@@ -181,7 +420,11 @@ function handleRollSettled() {
     strikeSfx(state.value.streak)
     renderer?.burst(0, HEAD_PIN_Z, '#ffe066', 42)
     renderer?.burst(0, HEAD_PIN_Z + 0.4, '#38f5ff', 32)
-    showCallout(state.value.streak >= 2 ? `🔥 ${state.value.streak} 连全中！太厉害啦！` : '⚡ 星际全中！STRIKE!', 'strike', 2000)
+    showCallout(
+      state.value.streak >= 2 ? `🔥 ${state.value.streak} 连全中！太厉害啦！` : '⚡ 星际全中！STRIKE!',
+      'strike',
+      2000,
+    )
   } else if (res.event === 'spare') {
     game.achievements.emit('补中能手')
     spareSfx()
@@ -194,6 +437,23 @@ function handleRollSettled() {
     showCallout(`🚀 击倒 ${res.knocked} 个太空瓶！`, 'info', 1400)
   }
 
+  if (family.value) {
+    party.value[seat.value] = res.state
+    const done = party.value.every((p) => p.done)
+    if (done) {
+      finishStats(party.value)
+      const high = Math.max(...familyScores.value)
+      recordExtra(high)
+    } else if (res.state.done || turn.value.frameIndex !== before) {
+      seat.value = (seat.value + 1) % party.value.length
+      state.value = party.value[seat.value]
+      state.value.control = control.value
+      lastRoll = []
+      misses.value = 0
+    }
+    saveExtra(done)
+    return nextTurn(done)
+  }
   // 自动存档与高分同步
   if (state.value.done) {
     void store.value.save('progress', null)
@@ -208,102 +468,146 @@ function handleRollSettled() {
     if (state.value.strikes > prevStrikes) {
       void store.value.save('strikesbest', state.value.strikes)
     }
-    if ((state.value.level === 1 && finalScore >= 45) || (state.value.level === 2 && finalScore >= 100)) {
+    if (
+      (state.value.level === 1 && finalScore >= 45) ||
+      (state.value.level === 2 && finalScore >= 100)
+    ) {
       game.achievements.emit('银河高手')
     }
     saves.value[level.value - 1] = null
-    nextRollTimer?.()
-    nextRollTimer = game.clock.delay(() => {
-      finishSfx(isNewRecord.value)
-      screen.value = 'result'
-    }, 1500)
+    finishStats([state.value])
   } else {
-    void store.value.save('progress', state.value)
+    meta.value[level.value] = { id: game.round.id, seconds: game.round.seconds }
+    void store.value.save('progress', { ...state.value, round: meta.value[level.value] })
     saves.value[level.value - 1] = state.value
-    nextRollTimer?.()
-    nextRollTimer = game.clock.delay(() => {
-      resetWorldForCurrentTurn()
-    }, 1350)
   }
+  nextTurn(state.value.done)
 }
-
 // 指针操作：左右移位 + 向上一划投球
+function cancelDrag(ev?: PointerEvent) {
+  if (ev && ev.pointerId !== pointer) return
+  pointer = null
+  samples = []
+  if (phase.value === 'ready' && control.value === 'swipe') {
+    aimAngle.value = aimSpin.value = 0
+    aimSpeed.value = 9.6
+  }
+}
+watch(
+  () => props.paused,
+  (v) => {
+    if (v) cancelDrag()
+  },
+)
+watch(
+  () => game.competition,
+  (v) => {
+    if (!v && family.value) {
+      nextRollTimer?.()
+      game.round.stop()
+      renderer?.destroy()
+      renderer = null
+      screen.value = 'setup'
+      selection.value = 'classic'
+    }
+  },
+)
 function onPointerDown(ev: PointerEvent) {
-  if (screen.value !== 'play') return
-  if (control.value === 'tap') return
-  if (phase.value !== 'ready') return
-  dragActive = true
-  dragMovedUp = false
-  dragStartX = ev.clientX
-  dragStartY = ev.clientY
-  dragLastX = ev.clientX
-  dragStartTime = performance.now()
-  ;(ev.currentTarget as HTMLElement)?.setPointerCapture?.(ev.pointerId)
+  if (
+    props.paused ||
+    !game.active ||
+    pointer !== null ||
+    screen.value !== 'play' ||
+    control.value !== 'swipe' ||
+    phase.value !== 'ready' ||
+    ev.button !== 0
+  )
+    return
+  pointer = ev.pointerId
+  positioning = true
+  laneWidth = renderer?.laneWidth() || 200
+  samples = [{ x: ev.clientX, y: ev.clientY, t: ev.timeStamp }]
+  ;(ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId)
 }
-
 function onPointerMove(ev: PointerEvent) {
-  if (!dragActive || phase.value !== 'ready') return
-  const rect = stageRef.value?.getBoundingClientRect()
-  const w = rect?.width || 400
-  const dx = ev.clientX - dragStartX
-  const dy = dragStartY - ev.clientY // 向上为正
-  if (dy > 26) {
-    dragMovedUp = true
-    aimAngle.value = Math.max(-0.36, Math.min(0.36, (dx / Math.max(180, w * 0.45)) * 0.55))
-    aimPower.value = Math.max(0.4, Math.min(1, dy / 220))
-  } else {
-    // 水平微调发球站位
-    const step = (ev.clientX - dragLastX) / Math.max(220, w * 0.52)
-    const maxPos = LANE_HALF_W - world.ball.radius - 0.04
-    aimX.value = Math.max(-maxPos, Math.min(maxPos, aimX.value + step))
+  if (ev.pointerId !== pointer || phase.value !== 'ready' || props.paused || !game.active) return
+  const sample = { x: ev.clientX, y: ev.clientY, t: ev.timeStamp }
+  const first = samples[0]
+  const dy = first.y - sample.y,
+    dx = sample.x - first.x
+  if (positioning && Math.abs(dx) > Math.max(3, Math.abs(dy) * 2.5) && dy < 8) {
+    aimX.value = clamp(
+      aimX.value + (dx / laneWidth) * LANE_HALF_W * 2,
+      LANE_HALF_W - world.ball.radius - 0.04,
+    )
     world.ball.x = aimX.value
+    if (hint.value)
+      hint.value = direction(
+        aimX.value,
+        world.pins.filter((p) => marked.includes(p.id)),
+      )
+    samples = [sample]
+    trace = []
+    return
   }
-  dragLastX = ev.clientX
+  if (positioning && dy < 7) return
+  positioning = false
+  trace = []
+  samples.push(sample)
+  if (samples.length > 100) samples.splice(1, 1)
+  const shot = flick(samples, laneWidth, level.value)
+  aimAngle.value = shot.angle
+  aimSpeed.value = shot.speed
+  aimSpin.value = shot.spin
 }
-
 function onPointerUp(ev: PointerEvent) {
-  if (!dragActive) return
-  dragActive = false
-  if (phase.value !== 'ready') return
-  const dy = dragStartY - ev.clientY
-  const dx = ev.clientX - dragStartX
-  const dt = Math.max(40, performance.now() - dragStartTime)
-  if (dragMovedUp || dy > 38) {
-    const rect = stageRef.value?.getBoundingClientRect()
-    const w = rect?.width || 400
-    const angle = Math.max(-0.36, Math.min(0.36, (dx / Math.max(180, w * 0.45)) * 0.52))
-    const speed = Math.max(6.8, Math.min(12.8, 6.2 + (dy / dt) * 4.2))
-    const spin = state.value.level === 2 ? Math.max(-1.3, Math.min(1.3, (dx / Math.max(160, w * 0.4)) * 1.1)) : 0
-    doThrow(angle, speed, spin)
+  if (ev.pointerId !== pointer) return
+  onPointerMove(ev)
+  if (!positioning && samples[0].y - ev.clientY > Math.max(24, laneWidth * 0.13)) {
+    doThrow(aimAngle.value, aimSpeed.value, aimSpin.value)
   }
+  cancelDrag()
 }
 
 function nudgePosition(dir: -1 | 1) {
+  if (props.paused || !game.active || pointer !== null) return
+  trace = []
   if (phase.value !== 'ready') return
   tapSfx()
   const maxPos = LANE_HALF_W - world.ball.radius - 0.04
   aimX.value = Math.max(-maxPos, Math.min(maxPos, aimX.value + dir * 0.1))
   world.ball.x = aimX.value
+  if (hint.value)
+    hint.value = direction(
+      aimX.value,
+      world.pins.filter((p) => marked.includes(p.id)),
+    )
 }
 
 function handleTapAction() {
+  if (props.paused || !game.active || pointer !== null) return
   if (screen.value !== 'play') return
   if (phase.value === 'ready') {
     tapSfx()
     if (control.value === 'tap') {
       phase.value = 'tapPower'
       powerTime = 0
+      trace = []
     } else {
       // 划球模式下的快捷投球按钮
       doThrow(aimAngle.value, 9.6, 0)
     }
   } else if (phase.value === 'tapPower') {
     const speed = 6.8 + aimPower.value * 5.6
-    doThrow(aimAngle.value, speed, 0)
+    doThrow(release(level.value, aimX.value, target.value, speed), speed, 0)
   }
 }
 
 function toggleControl() {
+  if (props.paused || !game.active) return
+  cancelDrag()
+  aimAngle.value = aimSpin.value = 0
+  aimSpeed.value = 9.6
   tapSfx()
   control.value = control.value === 'swipe' ? 'tap' : 'swipe'
   state.value.control = control.value
@@ -326,10 +630,12 @@ function onKeyDown(ev: KeyboardEvent) {
 }
 
 function handleResize() {
+  cancelDrag()
   if (!stageRef.value || !renderer) return
   const rect = stageRef.value.getBoundingClientRect()
   if (rect.width > 0 && rect.height > 0) {
-    renderer.resize(rect.width, rect.height)
+    lastRatio = game.loop.ratio
+    renderer.resize(rect.width, rect.height, lastRatio)
   }
 }
 
@@ -348,13 +654,28 @@ onMounted(() => {
     if (screen.value !== 'play') return
 
     if (control.value === 'tap' && phase.value === 'ready') {
-      sweepTime += dt * (state.value.level === 1 ? 1.7 : 2.3)
-      aimAngle.value = Math.sin(sweepTime) * (state.value.level === 1 ? 0.24 : 0.34)
+      sweepTime += dt * (level.value === 1 ? 0.95 : 1.4)
+      target.value = sweep(sweepTime + 1, level.value)
+      aimAngle.value = release(level.value, aimX.value, target.value, aimSpeed.value)
     } else if (phase.value === 'tapPower') {
       powerTime += dt * 3.1
       aimPower.value = 0.25 + ((Math.sin(powerTime) + 1) / 2) * 0.75
+      aimSpeed.value = 6.8 + aimPower.value * 5.6
+      aimAngle.value = release(level.value, aimX.value, target.value, aimSpeed.value)
     } else if (phase.value === 'rolling') {
+      // Slow the presentation by skipping ticks. The solver always receives 1/60 s.
+      if (slow > 0 && slow-- % 2 === 0) return
       const ev = stepPhysics(world, dt)
+      const ball = world.ball
+      if (!world.hitOnce && ball.z <= HEAD_PIN_Z + 1) lastRoll.push({ x: ball.x, z: ball.z })
+      if (world.elapsed >= rumble && !world.hitOnce && !ball.inGutter) {
+        rumble = world.elapsed + 0.16
+        rollSfx(ball.vz)
+      }
+      if (ev.newlyFallen.length && world.pins.every((p) => p.fallen) && !focus.value) {
+        focus.value = true
+        if (!game.calm && !game.settings?.fast && game.settings?.slowmo !== false) slow = 26
+      }
       if (ev.bumperHits.length) {
         bumperSfx()
         for (const bh of ev.bumperHits) {
@@ -378,14 +699,34 @@ onMounted(() => {
     }
   })
 
+  let cached = '',
+    line: Point[] = []
   game.loop.frame((dt) => {
     if (screen.value !== 'play' || !renderer) return
+    if (lastRatio !== game.loop.ratio && pointer === null) handleResize()
+    const visible = phase.value === 'ready' || phase.value === 'tapPower'
+    if (visible) {
+      const depth = Math.min(...world.pins.map((p) => p.z))
+      const id = [level.value, aimX.value, aimAngle.value, aimSpeed.value, aimSpin.value, depth].join(
+        '/',
+      )
+      if (id !== cached) {
+        cached = id
+        line = trajectory(level.value, aimX.value, aimAngle.value, aimSpeed.value, aimSpin.value, depth)
+      }
+    }
     const aim: AimOverlay = {
-      visible: phase.value === 'ready' || phase.value === 'tapPower',
+      visible,
       x: aimX.value,
-      angle: aimAngle.value,
-      power: aimPower.value,
-      longGuide: state.value.level === 1,
+      path: visible ? line : [],
+      trace: visible ? trace : [],
+      targets: marked,
+      star: selection.value === 'target',
+      calm: game.calm,
+      follow: !game.calm && game.settings?.cameraMotion !== false,
+      focus: focus.value,
+      mint: mint.value,
+      particles: game.loop.quality.particles,
     }
     renderer.render(world, aim, dt)
   })
@@ -403,66 +744,151 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="stageRef" class="bowling-root">
+  <div ref="stageRef" class="bowling-root" :class="{ calm: game.calm }">
     <!-- 1. 开球准备界面 -->
     <div v-if="screen === 'setup'" class="setup-screen">
       <div class="setup-card">
-        <div class="setup-head">
-          <span class="badge-icon" aria-hidden="true">🎳</span>
-          <div>
-            <h2>星际保龄球</h2>
-            <p>霓虹太空 3D 球道 · 一划击倒太空瓶</p>
+        <div class="setup-scroll">
+          <div class="setup-head">
+            <span class="badge-icon" aria-hidden="true">🎳</span>
+            <div>
+              <h2>星际保龄球</h2>
+              <p>霓虹太空 3D 球道 · 一划击倒太空瓶</p>
+            </div>
           </div>
-        </div>
 
-        <button v-if="savedState" class="resume-btn" @click="resumeSavedGame">
-          <Play :size="20" />
-          继续上次星际挑战（{{ B.configFor(savedState.level).name }} · 已投 {{ savedState.rolls.length }} 球）
-        </button>
-
-        <div class="section">
-          <label>选择球道难度</label>
-          <div class="diff-grid">
-            <button :class="{ active: level === 1 }" @click="level = 1; tapSfx()">
-              <strong>🌱 萌芽球道（3–5岁）</strong>
-              <small>6 瓶 · 5 轮 · 能量护栏防洗沟</small>
-            </button>
-            <button :class="{ active: level === 2 }" @click="level = 2; tapSfx()">
-              <strong>🚀 标准球道（6–9岁）</strong>
-              <small>10 瓶 · 10 轮 · 完整计分与弧线球</small>
-            </button>
-          </div>
-        </div>
-
-        <div class="section">
-          <label>挑选能量球皮肤</label>
-          <div class="skin-row">
+          <div class="variants">
             <button
-              v-for="s in SKIN_OPTIONS"
-              :key="s.id"
-              :class="{ active: skin === s.id }"
-              @click="skin = s.id; tapSfx()"
+              v-for="(name, id) in modes"
+              v-show="id !== 'family' || game.competition"
+              :aria-pressed="selection === id"
+              @click="selection = id"
             >
-              <span class="dot" :style="{ background: s.color }" />
-              {{ s.name }}
+              {{ name }}
             </button>
           </div>
-        </div>
-
-        <div class="section">
-          <label>操作方式</label>
-          <div class="ctrl-row">
-            <button :class="{ active: control === 'swipe' }" @click="control = 'swipe'; tapSfx()">
-              <Hand :size="18" /> 一划投球
-            </button>
-            <button :class="{ active: control === 'tap' }" @click="control = 'tap'; tapSfx()">
-              <Pointer :size="18" /> 两步轻点
+          <div class="variants" v-if="family">
+            <button v-for="n in [2, 3, 4]" :aria-pressed="seats === n" @click="seats = n">
+              {{ n }} 人
             </button>
           </div>
-        </div>
+          <button
+            v-if="selection !== 'classic' && previous"
+            class="resume-btn"
+            @click="resumeSavedGame(true)"
+          >
+            继续上次{{ modes[previous.mode] }}
+          </button>
+          <button
+            v-if="selection === 'classic' && savedState"
+            class="resume-btn"
+            @click="resumeSavedGame()"
+          >
+            <Play :size="20" />
+            继续上次星际挑战（{{ B.configFor(savedState.level).name }} · 已投
+            {{ savedState.rolls.length }} 球）
+          </button>
 
+          <div class="section">
+            <label>选择球道难度</label>
+            <div class="diff-grid">
+              <button
+                :class="{ active: level === 1 }"
+                @click="
+                  () => {
+                    level = 1
+                    tapSfx()
+                  }
+                "
+              >
+                <strong>🌱 萌芽球道（3–5岁）</strong>
+                <small>6 瓶 · 5 轮 · 能量护栏防洗沟</small>
+              </button>
+              <button
+                :class="{ active: level === 2 }"
+                @click="
+                  () => {
+                    level = 2
+                    tapSfx()
+                  }
+                "
+              >
+                <strong>🚀 标准球道（6–9岁）</strong>
+                <small>10 瓶 · 10 轮 · 完整计分与弧线球</small>
+              </button>
+            </div>
+          </div>
+
+          <div class="section">
+            <label>挑选能量球皮肤</label>
+            <div class="skin-row">
+              <button
+                v-for="s in SKIN_OPTIONS"
+                :key="s.id"
+                :disabled="
+                  (s.id === 'jade' && game.round.count('pins') < 30) ||
+                  (s.id === 'coral' && game.round.count('missions') < 3)
+                "
+                :class="{ active: skin === s.id }"
+                @click="
+                  () => {
+                    skin = s.id
+                    tapSfx()
+                  }
+                "
+              >
+                <span class="dot" :style="{ background: s.color }" />
+                {{ s.name }}
+                {{
+                  s.id === 'jade' && game.round.count('pins') < 30
+                    ? '🔒 30 瓶'
+                    : s.id === 'coral' && game.round.count('missions') < 3
+                      ? '🔒 3 星'
+                      : ''
+                }}
+              </button>
+              <button
+                :disabled="game.round.count('games') < 3"
+                :class="{ active: mint }"
+                @click="mint = !mint"
+              >
+                薄荷星海 {{ game.round.count('games') < 3 ? '🔒 3 局' : '' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="section">
+            <label>操作方式</label>
+            <div class="ctrl-row">
+              <button
+                :class="{ active: control === 'swipe' }"
+                @click="
+                  () => {
+                    control = 'swipe'
+                    tapSfx()
+                  }
+                "
+              >
+                <Hand :size="18" /> 一划投球
+              </button>
+              <button
+                :class="{ active: control === 'tap' }"
+                @click="
+                  () => {
+                    control = 'tap'
+                    tapSfx()
+                  }
+                "
+              >
+                <Pointer :size="18" /> 两步轻点
+              </button>
+            </div>
+          </div>
+        </div>
         <div class="setup-foot">
-          <span v-if="bestScore > 0" class="best-pill"><Trophy :size="16" /> 最高分 {{ bestScore }}</span>
+          <span v-if="bestScore > 0" class="best-pill"
+            ><Trophy :size="16" /> {{ drill ? '最多星星' : '最高分' }} {{ bestScore }}</span
+          >
           <button class="launch-btn" @click="startNewGame(level)">
             <Sparkles :size="20" /> 开始开球
           </button>
@@ -478,18 +904,25 @@ onBeforeUnmount(() => {
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
-        @pointercancel="onPointerUp"
+        @pointercancel="cancelDrag"
+        @lostpointercapture="cancelDrag"
       />
 
       <div class="top-hud">
+        <div v-if="drill" class="task-title">
+          {{ modes[drill] }} · 第 {{ Math.min(attempts.length + 1, 3) }} 球 · {{ trainingGoal }}　⭐
+          {{ achieved }}
+        </div>
         <Scoreboard
+          v-else
           :frames="board.frames"
           :active-index="turn.frameIndex"
           :total="board.total"
           :done="board.done"
         />
         <div class="status-bar">
-          <span class="chip">
+          <span v-if="family" class="chip">{{ seat + 1 }} 号 · {{ familyScores.join(' / ') }}</span>
+          <span v-if="!drill" class="chip">
             第 {{ turn.frameIndex + 1 }}/{{ cfg.frames }} 轮 · 第 {{ turn.rollInFrame + 1 }} 投
           </span>
           <span v-if="cfg.bumpers" class="chip bumper-on"><Shield :size="14" /> 护栏已开启</span>
@@ -504,6 +937,7 @@ onBeforeUnmount(() => {
       </transition>
 
       <div class="bottom-dock">
+        <span class="chip guide" v-if="hint && phase === 'ready'">{{ hint }}</span>
         <div v-if="control === 'tap' && phase === 'tapPower'" class="power-wrap">
           <span>能量</span>
           <div class="power-track">
@@ -549,23 +983,47 @@ onBeforeUnmount(() => {
       <div class="result-card">
         <div class="result-emoji" aria-hidden="true">{{ isNewRecord ? '🏆' : '🌟' }}</div>
         <h2>{{ isNewRecord ? '打破星际纪录啦！' : '本局挑战完成！' }}</h2>
-        <div class="final-score">{{ board.total }} <small>分</small></div>
-        <div class="stat-grid">
-          <div>
-            <strong>{{ state.strikes }}</strong>
-            <span>全中 (X)</span>
+        <template v-if="drill">
+          <strong>⭐ {{ achieved }} / 3</strong>
+          <div v-for="a in attempts">{{ a.hit ? '✅' : '◯' }} {{ a.title }}</div>
+          <strong v-if="game.assist || achieved === 3">{{
+            attempts.find((a) => !a.hit)?.tip || '三个目标都做到了！'
+          }}</strong>
+        </template>
+        <template v-else-if="family">
+          <strong v-for="(n, i) in familyScores"
+            >{{ n === Math.max(...familyScores) ? '🏆' : '' }}{{ i + 1 }} 号 · {{ n }} 分</strong
+          >
+        </template>
+        <template v-else>
+          <div class="final-score">{{ board.total }} <small>分</small></div>
+          <div class="stat-grid">
+            <div>
+              <strong>{{ state.strikes }}</strong>
+              <span>全中 (X)</span>
+            </div>
+            <div>
+              <strong>{{ state.spares }}</strong>
+              <span>补中 (/)</span>
+            </div>
+            <div>
+              <strong>{{ state.maxStreak }}</strong>
+              <span>最长连全中</span>
+            </div>
           </div>
-          <div>
-            <strong>{{ state.spares }}</strong>
-            <span>补中 (/)</span>
-          </div>
-          <div>
-            <strong>{{ state.maxStreak }}</strong>
-            <span>最长连全中</span>
-          </div>
-        </div>
+        </template>
         <div class="result-actions">
-          <button class="secondary-btn" @click="screen = 'setup'; tapSfx()">更换球道</button>
+          <button
+            class="secondary-btn"
+            @click="
+              () => {
+                screen = 'setup'
+                tapSfx()
+              }
+            "
+          >
+            更换球道
+          </button>
           <button class="launch-btn" @click="startNewGame(state.level)">
             <RotateCcw :size="18" /> 再来一局
           </button>
@@ -607,7 +1065,9 @@ onBeforeUnmount(() => {
   border-radius: 28px;
   background: rgba(11, 16, 44, 0.92);
   border: 2px solid rgba(56, 245, 255, 0.48);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), 0 0 28px rgba(56, 245, 255, 0.16);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.55),
+    0 0 28px rgba(56, 245, 255, 0.16);
 }
 
 .setup-head {
@@ -681,7 +1141,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   text-align: left;
-  transition: transform 0.12s, border-color 0.15s, background 0.15s;
+  transition:
+    transform 0.12s,
+    border-color 0.15s,
+    background 0.15s;
 }
 .diff-grid button small {
   color: #9fb7f5;
@@ -826,7 +1289,9 @@ onBeforeUnmount(() => {
   background: rgba(9, 14, 42, 0.88);
   border: 2px solid #38f5ff;
   color: #ffffff;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 24px rgba(56, 245, 255, 0.35);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.55),
+    0 0 24px rgba(56, 245, 255, 0.35);
   pointer-events: none;
   white-space: nowrap;
   z-index: 6;
@@ -975,7 +1440,9 @@ onBeforeUnmount(() => {
 
 .pop-enter-active,
 .pop-leave-active {
-  transition: opacity 0.2s, transform 0.2s;
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
 }
 .pop-enter-from,
 .pop-leave-to {
@@ -1011,6 +1478,113 @@ onBeforeUnmount(() => {
 @media (max-width: 520px) {
   .diff-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+.setup-screen,
+.result-screen {
+  align-items: safe center;
+  touch-action: pan-y;
+}
+.setup-card,
+.result-card {
+  margin-block: auto;
+  min-width: 0;
+  max-width: 100%;
+  gap: 10px;
+}
+.setup-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.setup-card {
+  max-height: 100%;
+  padding: 14px;
+}
+.setup-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.setup-scroll > * {
+  flex-shrink: 0;
+}
+.setup-scroll,
+.setup-scroll *,
+.result-screen * {
+  touch-action: pan-y;
+}
+.setup-foot {
+  flex-shrink: 0;
+  background: #141c49;
+  box-shadow: 0 0 0 7px #141c49;
+  border-radius: 16px;
+  z-index: 3;
+}
+.skin-row,
+.variants,
+.status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.variants button {
+  color: #e6e6ff;
+  border: 1px solid #7799de77;
+  background: #ffffff12;
+  padding: 6px 13px;
+  border-radius: 15px;
+  font-weight: bold;
+}
+.variants button[aria-pressed='true'] {
+  background: #323473;
+  border-color: #5dfff8;
+  color: #80fffd;
+}
+.setup-screen button,
+.nudge-btn,
+.toggle-btn {
+  min-height: 48px;
+}
+.task-title {
+  padding: 10px 14px;
+  border-radius: 20px;
+  font-size: clamp(14px, 2.6vmin, 22px);
+  text-align: center;
+  background: #101942ec;
+  color: #fff2bc;
+  font-weight: 800;
+}
+.guide {
+  background: #141c49da;
+  color: #fff4b3;
+  white-space: normal;
+}
+.calm * {
+  animation: none !important;
+  transition: none !important;
+}
+@media (max-width: 480px) {
+  .setup-card {
+    padding: 14px;
+  }
+  .variants button,
+  .skin-row button {
+    padding: 6px;
+    font-size: 14px;
+  }
+  .status-bar {
+    gap: 2px;
+  }
+  .chip {
+    font-size: 12px;
+    padding: 4px 6px;
   }
 }
 </style>

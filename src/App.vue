@@ -43,7 +43,16 @@ import {
   message,
 } from './core/profile'
 import { request, enterParent } from './client'
-import { update, upgrade, refreshApp, ready, downloaded, autoDownload, packLabel, prefetch } from './offline'
+import {
+  update,
+  upgrade,
+  refreshApp,
+  ready,
+  downloaded,
+  autoDownload,
+  packLabel,
+  prefetch,
+} from './offline'
 const rewards = ref(false)
 async function switchPlayer() {
   await sync()
@@ -67,7 +76,8 @@ import { limits, tick } from './rules'
 const current = ref<Game>(),
   paused = ref(false),
   gesture = ref(false),
-  timed = ref(false),
+  fruitMode = ref<FruitMode>('free'),
+  timed = computed(() => fruitMode.value === 'timed'),
   round = ref(0)
 const fruit = games[0]
 const ludo = byId.get('ludo')
@@ -77,9 +87,13 @@ const ludoAvailable = computed(() => !!ludo && allowed(ludo.id))
 const bowlingAvailable = computed(() => !!bowling && allowed(bowling.id))
 // 档案在每次同步时都会刷新，只在允许下载的游戏集合变化时启动任务。
 watch(
-  () => ready.value && grantedDays.value && autoDownload.value && !offline.value
-    ? games.filter((g) => g.offline && allowed(g.id)).map((g) => g.id).join(',')
-    : '',
+  () =>
+    ready.value && grantedDays.value && autoDownload.value && !offline.value
+      ? games
+          .filter((g) => g.offline && allowed(g.id))
+          .map((g) => g.id)
+          .join(',')
+      : '',
   (ids, _, cleanup) => {
     if (!ids) return
     const abort = new AbortController()
@@ -92,8 +106,17 @@ watch(
   { immediate: true },
 )
 import { provide } from 'vue'
-import { optionsKey } from './games/fruit/options'
-provide(optionsKey, { gesture, timed, home })
+import { optionsKey, fruitModes, type FruitMode } from './games/fruit/options'
+provide(optionsKey, { gesture, timed, home, mode: fruitMode })
+watch(
+  () => p.options.fruit?.competition,
+  (enabled) => {
+    if (enabled === false && timed.value) {
+      if (current.value?.id === 'fruit') home()
+      fruitMode.value = 'free'
+    }
+  },
+)
 const clock = ref(Date.now()),
   today = computed(() => day(new Date(clock.value)))
 const status = computed(() => limits(p, totals(today.value), clock.value, today.value))
@@ -188,7 +211,7 @@ watch(
   () => p.id,
   () => {
     home()
-    timed.value = false
+    fruitMode.value = 'free'
   },
 )
 watch(locked, (v) => {
@@ -281,15 +304,43 @@ onMounted(() => {
               <span class="card-emoji" aria-hidden="true">🍉</span>
               <div>
                 <h2>水果风暴</h2>
-                <small class="pack-state" :class="{ cached: downloaded.includes(fruit.id) }">{{ packLabel(fruit.id) }}</small>
+                <small class="pack-state" :class="{ cached: downloaded.includes(fruit.id) }">{{
+                  packLabel(fruit.id)
+                }}</small>
                 <p class="card-sub">
-                  {{ timed ? '最后 10 秒，水果加倍！' : '慢慢玩，漏掉水果也没关系' }}
+                  {{
+                    {
+                      timed: '最后 10 秒，水果加倍！',
+                      free: '慢慢玩，漏掉水果也没关系',
+                      juice: '按配方收集，调一杯果汁',
+                      training: '找目标，练习一刀多果',
+                      duo: '左右分工，共做一杯果汁',
+                    }[fruitMode]
+                  }}
                 </p>
               </div>
             </div>
             <div class="modes">
-              <button :aria-pressed="!timed" @click="timed = false"><Leaf />欢乐果园</button>
-              <button :aria-pressed="timed" @click="timed = true"><Trophy />60 秒挑战</button>
+              <button :aria-pressed="fruitMode === 'free'" @click="fruitMode = 'free'">
+                <Leaf />欢乐果园
+              </button>
+              <button
+                v-if="p.options.fruit?.competition !== false"
+                :aria-pressed="timed"
+                @click="fruitMode = 'timed'"
+              >
+                <Trophy />60 秒挑战
+              </button>
+            </div>
+            <div class="missions">
+              <button
+                v-for="m in ['juice', 'training', 'duo'] as const"
+                :key="m"
+                :aria-pressed="fruitMode === m"
+                @click="fruitMode = m"
+              >
+                {{ fruitModes[m] }}
+              </button>
             </div>
             <div class="choices">
               <button class="tile" @click="start(false)"><Pointer />触屏切切</button>
@@ -302,7 +353,9 @@ onMounted(() => {
               <span class="card-emoji" aria-hidden="true">🚀</span>
               <div>
                 <h2>太空飞行棋</h2>
-                <small class="pack-state" :class="{ cached: downloaded.includes(ludo.id) }">{{ packLabel(ludo.id) }}</small>
+                <small class="pack-state" :class="{ cached: downloaded.includes(ludo.id) }">{{
+                  packLabel(ludo.id)
+                }}</small>
                 <p class="card-sub">太空奇遇 · 虫洞飞跃 · 亲子合作</p>
               </div>
             </div>
@@ -311,9 +364,7 @@ onMounted(() => {
               <span>🛸 1–4人 · 支持联机</span>
             </div>
             <div class="choices">
-              <button class="tile space-launch" @click="openGame(ludo)">
-                <Rocket />进入太空站
-              </button>
+              <button class="tile space-launch" @click="openGame(ludo)"><Rocket />进入太空站</button>
             </div>
           </article>
 
@@ -322,7 +373,9 @@ onMounted(() => {
               <span class="card-emoji" aria-hidden="true">🎳</span>
               <div>
                 <h2>星际保龄球</h2>
-                <small class="pack-state" :class="{ cached: downloaded.includes(bowling.id) }">{{ packLabel(bowling.id) }}</small>
+                <small class="pack-state" :class="{ cached: downloaded.includes(bowling.id) }">{{
+                  packLabel(bowling.id)
+                }}</small>
                 <p class="card-sub">霓虹 3D 球道 · 能量护栏 · 一划全中</p>
               </div>
             </div>
@@ -346,7 +399,7 @@ onMounted(() => {
   <div v-else class="game" :style="{ background: current.bg }" @contextmenu.prevent>
     <header>
       <button class="circle" aria-label="回到大厅" @click="home"><House /></button>
-      <h2>{{ current.id === 'fruit' ? (timed ? '60 秒挑战' : '欢乐果园') : current.name }}</h2>
+      <h2>{{ current.id === 'fruit' ? fruitModes[fruitMode] : current.name }}</h2>
       <button
         class="circle"
         aria-label="语音"
@@ -622,6 +675,27 @@ h1 span {
   color: #dbe6ff;
   font-size: 0.88rem;
   font-weight: 700;
+}
+.missions {
+  display: flex;
+  gap: 5px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.missions button {
+  flex: 1;
+  min-height: 48px;
+  padding: 4px;
+  background: #fff9df;
+  color: #31634e;
+  font-weight: 850;
+  font-size: 14px;
+  border: 1px solid #77ba8f;
+  border-radius: 14px;
+}
+.missions button[aria-pressed='true'] {
+  background: #127454;
+  color: #fff;
 }
 .modes {
   padding: 5px;

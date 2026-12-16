@@ -1,13 +1,4 @@
-import {
-  marimba,
-  chime,
-  woodClick,
-  whoosh,
-  boing,
-  fanfare,
-  speak,
-  silence,
-} from '../../sdk/audio'
+import { marimba, chime, woodClick, whoosh, boing, fanfare, speak, silence } from '../../sdk/audio'
 
 let lastPinHitMs = 0
 
@@ -15,6 +6,11 @@ export function throwSfx(power = 0.7) {
   const top = 900 + Math.round(power * 1100)
   whoosh(240, top, 0.34, 0.14)
   marimba(392 + power * 130, 0.2, 0.11, 0.03)
+}
+
+export function rollSfx(speed: number) {
+  marimba(74 + speed * 3, 0.18, 0.055)
+  woodClick(100 + speed * 8, 0.024)
 }
 
 export function pinHitSfx(intensity = 0.7) {

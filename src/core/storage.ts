@@ -1,4 +1,4 @@
-import { get, set, del } from 'idb-keyval'
+import { get, set, del, setMany } from 'idb-keyval'
 import { slotKey } from '../../shared/catalog.mjs'
 import { games, slotInfo, slots, type Game } from './registry'
 import { profile, message, type Child } from './profile'
@@ -19,9 +19,7 @@ export async function slotValue(p: Child, slot: string) {
   const key = keyFor(p.id, slot)
   if (slot === 'skills' && localStorage[key]) {
     return JSON.stringify(
-      JSON.parse(localStorage[key]).filter((k: string) =>
-        games.some((g) => g.achievements.includes(k)),
-      ),
+      JSON.parse(localStorage[key]).filter((k: string) => games.some((g) => g.achievements.includes(k))),
     )
   }
   if (!large(slot)) return localStorage.getItem(key)
@@ -78,6 +76,18 @@ export function storage(game: Game, level: number, signal: AbortSignal) {
       storageError()
     }
   }
+  // Keep both sides of a move and its conflict backup in one IndexedDB transaction.
+  async function migrateSlots(updates: { level: number; name: string; data: unknown }[]) {
+    if (!updates.length) return
+    const changes = updates.map((u) => {
+      key(u.name)
+      const slot = slotKey(game.id, u.level, u.name)
+      if (!large(slot)) throw Error('只能批量迁移已注册的进度')
+      return { slot, value: u.data === null ? undefined : JSON.parse(JSON.stringify(u.data)) }
+    })
+    await setMany(changes.map((c) => [keyFor(id, c.slot), c.value]))
+    if (profile.id === id) for (const c of changes) mark(c.slot)
+  }
   async function migrate(name: string, convert: (old: unknown, version: number) => unknown) {
     const slot = key(name),
       k = keyFor(id, slot)
@@ -92,5 +102,5 @@ export function storage(game: Game, level: number, signal: AbortSignal) {
     mark(slot)
     await set('schema:' + k, game.schemaVersion)
   }
-  return { read, load, save, migrate, submitScore: (n: number) => save('best', n) }
+  return { read, load, save, migrate, migrateSlots, submitScore: (n: number) => save('best', n) }
 }

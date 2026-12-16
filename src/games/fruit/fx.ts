@@ -1,8 +1,18 @@
 import type { Point } from './tracking'
 import { compact } from './physics.ts'
 
-export type Stroke = { color: string; points: (Point & { t: number })[]; live: boolean }
-type Drop = { x: number; y: number; vx: number; vy: number; w: number; age: number; life: number; color: string }
+export type Stroke = { speed?: number; color: string; points: (Point & { t: number })[]; live: boolean }
+type Drop = {
+  shape: number
+  x: number
+  y: number
+  vx: number
+  vy: number
+  w: number
+  age: number
+  life: number
+  color: string
+}
 type Label = { x: number; y: number; age: number; color: string; text: string; size: number }
 type Flash = { x: number; y: number; dx: number; dy: number; len: number; age: number }
 type Ring = { x: number; y: number; r: number; age: number; color: string }
@@ -23,7 +33,18 @@ const SKIN_COLORS: Record<string, string> = {
 }
 const easeOutBack = (t: number) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2
 
-export type CutInfo = { x: number; y: number; r: number; color: string; dx: number; dy: number; len: number; combo: number }
+export type CutInfo = {
+  speed?: number
+  kind?: number
+  x: number
+  y: number
+  r: number
+  color: string
+  dx: number
+  dy: number
+  len: number
+  combo: number
+}
 // Visual feedback only: nothing here affects scoring or physics. Everything is pooled in plain arrays.
 export function createFx(o: { particles: () => number; tier: () => number; calm: boolean }) {
   let drops: Drop[] = [],
@@ -57,7 +78,7 @@ export function createFx(o: { particles: () => number; tier: () => number; calm:
       const n = Math.min(26, Math.round((7 + c.combo * 2) * q * (o.calm ? 0.4 : 1)))
       for (let j = 0; j < n; j++) {
         const side = j % 2 ? 1 : -1,
-          speed = 120 + Math.random() * 330,
+          speed = 100 + Math.random() * 240 + Math.min(140, (c.speed ?? 1) * 45),
           spread = (Math.random() - 0.5) * 1.1
         const dirx = nx * side + (c.dx / c.len) * spread,
           diry = ny * side + (c.dy / c.len) * spread
@@ -69,7 +90,15 @@ export function createFx(o: { particles: () => number; tier: () => number; calm:
           w: 1.6 + Math.random() * 3.4,
           age: 0,
           life: 0.45 + Math.random() * 0.35,
-          color: c.color,
+          shape: j % 3 === 0 ? (c.kind ?? -1) : -1,
+          color:
+            c.kind === 7
+              ? j % 3
+                ? '#fff'
+                : '#8c4931'
+              : c.kind === 0 && j % 3 === 0
+                ? '#46282d'
+                : c.color,
         })
       }
       if (drops.length > 220 * q) drops.splice(0, drops.length - Math.floor(220 * q))
@@ -79,7 +108,14 @@ export function createFx(o: { particles: () => number; tier: () => number; calm:
       }
       this.text(c.x, c.y - c.r, text, c.color, 1 + Math.min(c.combo, 10) * 0.045)
       if (stains.length < stainCap())
-        stains.push({ x: c.x, y: c.y, age: 0, color: c.color, size: c.r * (0.9 + Math.random() * 0.5), seed: Math.random() * 9 })
+        stains.push({
+          x: c.x,
+          y: c.y,
+          age: 0,
+          color: c.color,
+          size: c.r * (0.9 + Math.random() * 0.5),
+          seed: Math.random() * 9,
+        })
       this.dirty = true
     },
     // `dt` follows game time (slowed by hit-stop), `real` is wall time for stains.
@@ -102,7 +138,10 @@ export function createFx(o: { particles: () => number; tier: () => number; calm:
       compact(stains, (s) => s.age < STAIN_LIFE)
       if (before) this.dirty = true
     },
-    paint(c: CanvasRenderingContext2D, v: { w: number; r: number; now: number; strokes: Iterable<Stroke>; skin: string }) {
+    paint(
+      c: CanvasRenderingContext2D,
+      v: { w: number; r: number; now: number; strokes: Iterable<Stroke>; skin: string },
+    ) {
       c.lineCap = c.lineJoin = 'round'
       c.textAlign = 'center'
       for (const r of rings) {
@@ -132,6 +171,32 @@ export function createFx(o: { particles: () => number; tier: () => number; calm:
         c.strokeStyle = d.color
         c.lineWidth = d.w * (0.4 + 0.6 * fade)
         c.beginPath()
+        if ([0, 1, 4, 5, 7].includes(d.shape)) {
+          c.save()
+          c.translate(d.x, d.y)
+          c.rotate(d.age * d.vx * 0.03)
+          c.fillStyle = d.color
+          if (d.shape === 0) c.ellipse(0, 0, 2, 5, 0, 0, 2 * Math.PI)
+          if (d.shape === 1) {
+            c.arc(0, 0, 9, 0, 2)
+            c.stroke()
+            c.globalAlpha *= 0.25
+          }
+          if (d.shape === 4 || d.shape === 7) {
+            c.moveTo(-5, -3)
+            c.lineTo(2, -6)
+            c.lineTo(4, 6)
+            c.closePath()
+          }
+          if (d.shape === 5) {
+            c.moveTo(0, 6)
+            c.bezierCurveTo(-15, -3, -4, -10, 0, -4)
+            c.bezierCurveTo(4, -10, 15, -3, 0, 6)
+          }
+          c.fill()
+          c.restore()
+          continue
+        }
         c.moveTo(d.x, d.y)
         c.lineTo(d.x - d.vx * 0.02, d.y - d.vy * 0.02)
         c.stroke()
@@ -164,7 +229,13 @@ export function createFx(o: { particles: () => number; tier: () => number; calm:
           const a = s.seed + j * 1.3,
             d = s.size * (1 + (j % 3) * 0.35)
           c.moveTo(s.x + Math.cos(a) * d + s.size * 0.18, s.y + Math.sin(a) * d)
-          c.arc(s.x + Math.cos(a) * d, s.y + Math.sin(a) * d, s.size * (0.12 + (j % 2) * 0.08), 0, Math.PI * 2)
+          c.arc(
+            s.x + Math.cos(a) * d,
+            s.y + Math.sin(a) * d,
+            s.size * (0.12 + (j % 2) * 0.08),
+            0,
+            Math.PI * 2,
+          )
         }
         c.fill()
       }
@@ -183,7 +254,7 @@ function trail(c: CanvasRenderingContext2D, s: Stroke, skin: string, now: number
     const a = pts[j - 1],
       p = pts[j]
     const age = Math.min(1, (now - p.t) / TAIL),
-      width = 3 + Math.min(17, Math.hypot(p.x - a.x, p.y - a.y) * 0.4) * (1 - age) ** 0.7 + 2 * (1 - age)
+      width = 3 + Math.min(17, (s.speed || 1) * 6) * (1 - age) ** 0.7 + 2 * (1 - age)
     // Curve through segment midpoints so fast swipes do not look polygonal.
     const m0 = j > 1 ? { x: (pts[j - 2].x + a.x) / 2, y: (pts[j - 2].y + a.y) / 2 } : a,
       m1 = { x: (a.x + p.x) / 2, y: (a.y + p.y) / 2 }

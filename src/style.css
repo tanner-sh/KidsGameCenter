@@ -182,6 +182,13 @@ h1 span {
   padding: max(env(safe-area-inset-top), 12px) 3vw 14px;
   background: #fff5;
 }
+.game:has(.ludo-root, .bowling-root) header h2 {
+  color: white;
+}
+.stage .panel,
+.stage .panel * {
+  touch-action: pan-y;
+}
 .game h2 {
   margin-right: auto;
 }

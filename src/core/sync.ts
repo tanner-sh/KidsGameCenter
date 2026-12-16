@@ -1,3 +1,4 @@
+import { sendRounds, receiveGrowth } from './growth'
 import { grantFor, validGrant } from '../../shared/offline.mjs'
 import { ref } from 'vue'
 import { get, set } from 'idb-keyval'
@@ -59,6 +60,7 @@ async function receive(data: any, sent: Slot[]) {
     baseline = (await get('base:' + data.profile.id)) || {}
   }
   Object.assign(profile, data.profile, { others: data.others })
+  receiveGrowth(data)
   if (changed) confirmed.clear()
   for (const row of data.own || []) {
     const date = row.date.split('-').map(Number).join('-')
@@ -182,6 +184,7 @@ export async function sync(op = 'play', extra: Record<string, unknown> = {}): Pr
             id: profile.id,
             game: playing.value,
             ...delta,
+            rounds: sendRounds(),
             saves: sent,
             revs: versions,
           }

@@ -11,8 +11,8 @@ export const GOAL = 57
 export const RING = 52
 export const LANE = 52
 export const COLORS = ['red', 'yellow', 'blue', 'green']
-export const SHIPS = ['rocket', 'ufo', 'whale', 'comet']
-export const THEMES = ['cosmos', 'candy', 'sunset']
+export const SHIPS = ['rocket', 'ufo', 'whale', 'comet', 'saturn']
+export const THEMES = ['cosmos', 'candy', 'sunset', 'aurora']
 export const FLIGHT_FROM = 16
 export const FLIGHT_TO = 28
 export const MYSTERY_TILES = [10, 23, 36, 49] // 4 个神秘太空奇遇盲盒
@@ -42,22 +42,27 @@ function nextRandom(s) {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
-const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').slice(0, n)
+const clean = (s, n) =>
+  String(s ?? '')
+    .replace(/[\u0000-\u001f<>]/g, '')
+    .slice(0, n)
 
 /**
- * @param {{level?:number, mode?:'race'|'coop', theme?:string, seed?:number,
+ * @param {{level?:number,size?:number, mode?:'race'|'coop', theme?:string, seed?:number,
  *   players:{name?:string, avatar?:string, ship?:string, ai?:number, color?:number}[]}} o
  */
 export function create(o) {
   const level = LEVELS[o.level] ? o.level : 1
   const cfg = LEVELS[level]
+  const size = [1, 2, 4].includes(o.size) ? o.size : cfg.planes
   const list = o.players.slice(0, 4)
   if (list.length < 1) throw Error('至少需要一名玩家')
   // 两人对局放在对角，三四人依次入座
   const seats = list.length === 2 ? [0, 2] : [0, 1, 2, 3]
   const used = new Set()
   const players = list.map((p, i) => {
-    let color = Number.isInteger(p.color) && p.color >= 0 && p.color < 4 && !used.has(p.color) ? p.color : seats[i]
+    let color =
+      Number.isInteger(p.color) && p.color >= 0 && p.color < 4 && !used.has(p.color) ? p.color : seats[i]
     if (used.has(color)) color = [0, 1, 2, 3].find((c) => !used.has(c))
     used.add(color)
     return {
@@ -66,8 +71,8 @@ export function create(o) {
       avatar: clean(p.avatar, 12) || 'fox',
       ship: SHIPS.includes(p.ship) ? p.ship : SHIPS[i % SHIPS.length],
       ai: [0, 1, 2, 3].includes(p.ai) ? p.ai : 0,
-      pos: Array.from({ length: cfg.planes }, () => HANGAR),
-      shield: Array.from({ length: cfg.planes }, () => false),
+      pos: Array.from({ length: size }, () => HANGAR),
+      shield: Array.from({ length: size }, () => false),
       stars: 0,
       boost: false,
       rank: 0,
@@ -76,6 +81,9 @@ export function create(o) {
   })
   return {
     version: 1,
+    size,
+    rolls: 0,
+    energy: 0,
     level,
     mode: o.mode === 'coop' ? 'coop' : 'race',
     theme: THEMES.includes(o.theme) ? o.theme : 'cosmos',
@@ -116,6 +124,40 @@ export function advance(level, pos, n) {
   return to
 }
 
+// Preview uses the same movement rules without drawing the next mystery card.
+export function route(level, from, n, color, shield = false) {
+  const to = shield && from + n > GOAL ? GOAL : advance(level, from, n)
+  const path = [from]
+  if (from === HANGAR) path.push(0)
+  else {
+    const end = Math.min(GOAL, from + n)
+    for (let i = from + 1; i <= end; i++) path.push(i)
+    for (let i = end - 1; i >= to; i--) path.push(i)
+  }
+  const [target, kind] = landing(to)
+  if (kind) path.push(target)
+  if (kind === 'fly') path.push(landing(target)[0])
+  const final = path.at(-1)
+  return { path, final, mystery: final < RING && isMystery(absolute(color, final)) }
+}
+const home = (p) => p.pos.every((x) => x === GOAL)
+export function support(s, to, kind = 'boost') {
+  const me = s.players[s.turn],
+    friend = s.players[to]
+  if (s.mode !== 'coop' || s.phase !== 'roll' || !friend || friend === me || home(friend) || !s.energy)
+    throw Error('暂时不能助力')
+  if (kind === 'shield') {
+    if (s.level !== 2 || friend.landingShield) throw Error('无需护盾')
+    friend.landingShield = true
+  } else {
+    if (kind !== 'boost' || friend.boost) throw Error('无需推进')
+    friend.boost = true
+  }
+  s.energy--
+  me.helps = (me.helps || 0) + 1
+  friend.from = s.turn
+  return [{ t: 'support', p: s.turn, to, kind }]
+}
 export function legalMoves(s) {
   if (s.phase !== 'move') return []
   const p = s.players[s.turn],
@@ -159,15 +201,26 @@ function finishCheck(s, ev) {
   if (left.length <= (s.players.length > 1 ? 1 : 0)) {
     for (const p of left) p.rank = ++s.finished
     s.phase = 'done'
-    s.result = { order: s.players.map((p, i) => [p.rank, i]).sort((a, b) => a[0] - b[0]).map((x) => x[1]) }
+    s.result = {
+      order: s.players
+        .map((p, i) => [p.rank, i])
+        .sort((a, b) => a[0] - b[0])
+        .map((x) => x[1]),
+    }
     ev.push({ t: 'win', p: s.result.order[0] })
   }
 }
 
+// Older co-op saves may still point at a seat that just reached its last goal.
+export function resumeTurn(s) {
+  if (s.phase === 'done' || !home(s.players[s.turn])) return
+  finishCheck(s, [])
+  if (s.phase !== 'done') nextTurn(s, [], false)
+}
 function nextTurn(s, ev, again) {
   s.roll = 0
   s.phase = 'roll'
-  if (again) {
+  if (again && !home(s.players[s.turn])) {
     ev.push({ t: 'again', p: s.turn })
     return
   }
@@ -175,7 +228,7 @@ function nextTurn(s, ev, again) {
   const n = s.players.length
   for (let k = 1; k <= n; k++) {
     const j = (s.turn + k) % n
-    if (s.mode === 'coop' || !s.players[j].rank) {
+    if (!home(s.players[j]) && !s.players[j].rank) {
       s.turn = j
       return
     }
@@ -200,11 +253,13 @@ export function rollDice(s, forced) {
     cfg = LEVELS[s.level]
   const superRoll = !!p.boost
   p.boost = false
+  delete p.from
   let n = forced ?? (superRoll ? 4 + Math.floor(nextRandom(s) * 3) : 1 + Math.floor(nextRandom(s) * 6))
   // 保底：连续三次动不了，下一次必出能起飞的点数
   if (forced === undefined && p.stuck >= 3 && p.pos.every((x) => x === HANGAR || x === GOAL)) {
     n = cfg.takeoff[cfg.takeoff.length - 1]
   }
+  s.rolls = (s.rolls || 0) + 1
   s.roll = n
   ev.push({ t: 'roll', p: s.turn, n, super: superRoll })
   if (n === 6) s.sixes++
@@ -240,8 +295,17 @@ export function move(s, i) {
     p.stars = Math.min(9, p.stars + 1)
     ev.push({ t: 'takeoff', p: me, i })
   } else {
-    let to = advance(s.level, from, s.roll)
-    ev.push({ t: 'step', p: me, i, from, to, bounce: from + s.roll > GOAL && cfg.bounce })
+    const protectedLanding = p.landingShield && from + s.roll > GOAL
+    if (protectedLanding) p.landingShield = false
+    let to = protectedLanding ? GOAL : advance(s.level, from, s.roll)
+    ev.push({
+      t: 'step',
+      p: me,
+      i,
+      from,
+      to,
+      bounce: !protectedLanding && from + s.roll > GOAL && cfg.bounce,
+    })
     p.pos[i] = to
     if (to < RING) {
       const [final, kind] = landing(to)
@@ -354,6 +418,26 @@ export function move(s, i) {
       }
     }
   }
+  if (s.mode === 'coop') {
+    if (!s.linked && s.players.every((q) => q.pos.some((x) => x !== HANGAR))) {
+      s.linked = true
+      s.energy = s.players.length
+      ev.push({ t: 'linked' })
+    }
+    if (ev.some((e) => e.t === 'star' || e.t === 'highfive')) s.energy = Math.min(4, (s.energy || 0) + 1)
+    if (home(p)) {
+      const to = s.players.findIndex((q) => !home(q))
+      if (to !== -1) {
+        const q = s.players[to]
+        q.stars = Math.min(9, (q.stars || 0) + p.stars)
+        p.stars = 0
+        q.boost = true
+        q.from = me
+        p.helps = (p.helps || 0) + 1
+        ev.push({ t: 'support', p: me, to, kind: 'boost' })
+      }
+    }
+  }
   finishCheck(s, ev)
   if (s.phase !== 'done') nextTurn(s, ev, again)
   return ev
@@ -407,6 +491,10 @@ export function aiPick(s, rnd = Math.random) {
 export function autoStep(s, rnd = Math.random) {
   if (s.phase === 'roll') {
     const p = s.players[s.turn]
+    if (s.mode === 'coop' && s.energy) {
+      const ally = s.players.findIndex((q) => q !== p && !q.boost && !home(q))
+      if (ally >= 0) return support(s, ally)
+    }
     if ((p.stars || 0) >= BOOST_COST && !p.boost && (p.ai || 1) >= 2 && rnd() < 0.6) {
       useBoost(s)
     }
@@ -420,7 +508,8 @@ export function autoStep(s, rnd = Math.random) {
 export function valid(s) {
   try {
     if (!s || s.version !== 1 || !LEVELS[s.level]) return false
-    const n = LEVELS[s.level].planes
+    const n = s.size ?? LEVELS[s.level].planes
+    if (![1, 2, 4].includes(n)) return false
     if (!Array.isArray(s.players) || s.players.length < 1 || s.players.length > 4) return false
     if (!(s.turn >= 0 && s.turn < s.players.length)) return false
     if (!['roll', 'move', 'done'].includes(s.phase)) return false

@@ -47,6 +47,8 @@ try {
 
   // 2. 两台设备在线联机房间
   await pageA.getByRole('button', { name: /联机房间/ }).click()
+  await pageA.getByRole('button', { name: /快局 · 1 架/ }).click()
+  await pageA.getByRole('button', { name: /点此切换/ }).click()
   await pageA.getByRole('button', { name: /创建太空房间/ }).click()
   await pageA.locator('.room-code').waitFor()
   const roomCode = (await pageA.locator('.room-code').textContent()).trim()
@@ -65,10 +67,65 @@ try {
   await pageB.locator('.space-board').waitFor()
   assert.ok(await pageB.evaluate(() => document.body.scrollWidth <= innerWidth))
 
-  // 房主掷骰子，设备 B 实时同步看到掷骰结果
+  const action = (page, action, extra = {}) => post(page, 'ludo', { action, code: roomCode, ...extra })
+  const read = () => action(pageA, 'state')
+  const first = await read()
+  assert.equal(first.state.size, 1)
+  assert.equal(first.state.mode, 'coop')
   await pageA.getByRole('button', { name: '掷骰子' }).click()
   await pageB.getByText(/掷出了|起飞咯|轮到/).waitFor()
-
+  await ctxB.setOffline(true)
+  // The same expected sequence must not advance the room a second time.
+  await action(pageA, 'roll', { seq: first.seq, roundId: first.roundId })
+  await pageA.waitForTimeout(1900)
+  await ctxB.setOffline(false)
+  await pageB.getByLabel('回到大厅', { exact: true }).first().click()
+  await pageB.getByRole('button', { name: /进入太空站/ }).click()
+  await pageB.getByRole('button', { name: /找回房间/ }).click()
+  await pageB.locator('.space-board').waitFor()
+  assert.deepEqual((await action(pageB, 'state')).mySeats, [1])
+  // Drive both seats through the same authenticated endpoint as the UI.
+  // The clients can also auto-move while requests are in flight.
+  async function finish() {
+    let view = await read()
+    for (let step = 0; step < 300 && view.state.phase !== 'done'; step++) {
+      const { state, roundId, seq } = view
+      const page = state.turn ? pageB : pageA
+      const op = state.phase === 'roll' ? 'roll' : 'move'
+      const args = { seq, roundId, plane: 0 }
+      view = await action(page, op, args)
+      const replay = await action(page, op, args)
+      assert.ok(replay.seq >= view.seq)
+      if (replay.seq === view.seq) assert.deepEqual(replay.state, view.state)
+      view = replay
+    }
+    assert.equal(view.state.phase, 'done')
+    await Promise.all([pageA, pageB].map((p) => p.locator('.win-veil').waitFor()))
+    assert.deepEqual((await action(pageB, 'state')).state, view.state)
+    return view
+  }
+  const won = await finish()
+  await pageA.getByRole('button', { name: /再来一局/ }).click()
+  await pageB.locator('.win-veil').waitFor({ state: 'hidden' })
+  const second = await read()
+  assert.notEqual(second.roundId, won.roundId)
+  assert.equal((await action(pageA, 'roll', { seq: second.seq, roundId: won.roundId })).seq, second.seq)
+  await finish()
+  await pageA.locator('.win-veil .ghost-btn').click()
+  await pageB.locator('.win-veil .launch-btn').waitFor()
+  assert.ok((await action(pageB, 'state')).host)
+  await pageB.getByLabel('回到大厅', { exact: true }).first().click()
+  await pageA.getByLabel('回到大厅', { exact: true }).first().click()
+  await pageA.waitForFunction(
+    () =>
+      JSON.parse(localStorage['rounds:' + JSON.parse(localStorage['forest-offline']).id]).pending
+        .length === 0,
+  )
+  const rows = (await post(parent, 'dashboard')).rounds.filter((r) => r.game === 'ludo')
+  assert.equal(
+    rows.reduce((a, r) => a + r.games, 0),
+    2,
+  )
   assert.deepEqual(errors, [])
   console.log('Space Ludo solo/coop, autosave/resume, layout and 2-device online room OK')
 } finally {

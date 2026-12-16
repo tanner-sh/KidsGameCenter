@@ -6,7 +6,7 @@
   "bg": "#0b1026",
   "hint": "掷骰子，开小飞船回太空站",
   "order": 1,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "engine": "vue",
   "age": 3,
   "orientation": "any",
@@ -18,9 +18,13 @@
   "schemaVersion": 1,
   "slots": {
     "progress": "json",
+    "archive": "json",
     "best": "max",
     "winsbest": "max",
-    "coopbest": "max"
+    "coopbest": "max",
+    "quickbest": "max",
+    "journeybest": "max",
+    "classicbest": "max"
   },
   "performance": {
     "targetFPS": 60,

@@ -14,7 +14,7 @@ function range(n: number) {
 const rows = computed(() => props.data.usage.filter((r: any) => !child.value || child.value === r.child))
 const total = (key: string, filter = (r: any) => true) =>
   rows.value.filter(filter).reduce((a: number, r: any) => a + r[key], 0)
-const time = (s: number) => Math.floor(s / 60) + ' 分 ' + Math.round(s % 60) + ' 秒'
+const time = (s: number) => Math.floor(Math.round(s) / 60) + ' 分 ' + (Math.round(s) % 60) + ' 秒'
 const dates = computed(() => [...new Set<string>(rows.value.map((r: any) => r.date))].sort().reverse())
 const maximum = computed(() =>
   Math.max(1, ...dates.value.map((x) => total('seconds', (r) => r.date === x))),
@@ -24,6 +24,59 @@ const list = computed(() =>
     .map((g) => ({ ...g, n: total('seconds', (r) => r.game === g.id) }))
     .filter((g) => g.n)
     .sort((a, b) => b.n - a.n),
+)
+const rounds = computed(() =>
+  games
+    .map((g) => {
+      const rows = (props.data.rounds || []).filter(
+        (r: any) => r.game === g.id && (!child.value || r.child === child.value),
+      )
+      const sum = (k: string) => rows.reduce((n: number, r: any) => n + r[k], 0)
+      const details =
+        g.id === 'fruit'
+          ? '切开 ' +
+            sum('cuts') +
+            ' 个 · 最高 ' +
+            Math.max(0, ...rows.map((r: any) => r.combo)) +
+            ' 连切 · 配方 ' +
+            sum('recipes') +
+            ' 杯'
+          : g.id === 'ludo'
+            ? '到家 ' +
+              sum('goals') +
+              ' 架 · 合作 ' +
+              rows
+                .filter((r: any) => r.mode.includes('合作'))
+                .reduce((n: number, r: any) => n + r.games, 0) +
+              ' 局 · 助力 ' +
+              sum('helps') +
+              ' 次 · 获胜 ' +
+              sum('wins') +
+              ' 局 · 探索 ' +
+              sum('missions') +
+              ' 次'
+            : '击中率 ' +
+              Math.round((sum('hits') * 100) / (sum('rolls') || 1)) +
+              '% · 倒瓶 ' +
+              sum('pins') +
+              ' 个 · 全中 ' +
+              sum('strikes') +
+              ' 次 · 补中 ' +
+              sum('spares') +
+              ' 次'
+      const modes = [...new Set<string>(rows.map((r: any) => r.mode))].map((mode) => ({
+        mode,
+        count: rows.filter((r: any) => r.mode === mode).reduce((n: number, r: any) => n + r.games, 0),
+      }))
+      return {
+        name: g.name,
+        modes,
+        games: sum('games'),
+        avg: time(sum('seconds') / (sum('games') || 1)),
+        details,
+      }
+    })
+    .filter((g) => g.games),
 )
 const events = computed(() =>
   props.data.events.filter(
@@ -79,6 +132,17 @@ const events = computed(() =>
       </div>
       <progress :value="g.n" :max="list[0].n" />
     </div>
+  </section>
+  <section class="box">
+    <h3>完成对局</h3>
+    <p v-if="!rounds.length">所选日期还没有完成的对局</p>
+    <div class="round-summary" v-for="r in rounds" :key="r.name">
+      <strong>{{ r.name }} · {{ r.games }} 局</strong>
+      <p>平均每局 {{ r.avg }}</p>
+      <p>{{ r.details }}</p>
+      <small>{{ r.modes.map((m) => m.mode + ' ' + m.count + ' 局').join(' · ') }}</small>
+    </div>
+    <small>按完成日期统计，不含暂停时间。保龄球击中率为至少击倒一瓶的投球占比。</small>
   </section>
   <section class="box">
     <h3>最高分与奖励记录</h3>

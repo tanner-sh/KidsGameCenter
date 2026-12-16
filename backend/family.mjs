@@ -60,7 +60,12 @@ function validate(input) {
     [p.hidden, p.known].every((a) => a.every(game)) &&
       Object.entries(p.options).every(
         ([id, x]) =>
-          game(id) && num(x.minutes) && (x.level === 0 || byId.get(id)?.difficulty.includes(x.level)),
+          game(id) &&
+          ['assist', 'competition', 'calm', 'fast', 'cameraMotion', 'slowmo'].every(
+            (k) => x[k] === undefined || typeof x[k] === 'boolean',
+          ) &&
+          num(x.minutes) &&
+          (x.level === 0 || byId.get(id)?.difficulty.includes(x.level)),
       ),
     '游戏设置有误',
   )
@@ -77,6 +82,51 @@ function validate(input) {
       .split(' ')
       .map((k) => [k, p[k]]),
   )
+}
+const counters = [
+  'seconds',
+  'combo',
+  'cuts',
+  'recipes',
+  'goals',
+  'helps',
+  'wins',
+  'missions',
+  'rolls',
+  'hits',
+  'pins',
+  'strikes',
+  'spares',
+]
+const totals = [
+  'count(*) games',
+  ...counters.map((k) => (k === 'combo' ? 'max' : 'sum') + '(' + k + ') ' + k),
+].join(',')
+function recordRounds(child, rounds) {
+  check(Array.isArray(rounds) && rounds.length <= 40)
+  for (const r of rounds) {
+    const values = counters.map((key) => r[key] ?? 0)
+    check(
+      byId.has(r.game) &&
+        text(r.id, 100) &&
+        text(r.mode, 32) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(r.date) &&
+        values.every((n) => num(n, 10000000)),
+    )
+    run(
+      'INSERT OR IGNORE INTO rounds(child,id,date,game,mode,' +
+        counters.join(',') +
+        ') VALUES(?,?,?,?,?,' +
+        values.map(() => '?').join(',') +
+        ')',
+      child,
+      r.id,
+      r.date,
+      r.game,
+      r.mode,
+      ...values,
+    )
+  }
 }
 function usage(id, device, days, plays = {}) {
   for (const [date, values] of Object.entries(days)) {
@@ -221,6 +271,7 @@ export function player(op, b, c, push) {
         (b.saves || []).length <= 20,
     )
     tx(() => {
+      recordRounds(id, b.rounds || [])
       usage(id, d.id, b.usage || {}, b.plays)
       for (const s of b.saves || []) save(id, s)
       const skills = one("SELECT value FROM saves WHERE child=? AND slot='skills'", id)
@@ -253,6 +304,8 @@ export function player(op, b, c, push) {
     ...base,
     state: 'ready',
     own,
+    growth: all('SELECT game,' + totals + ' FROM rounds WHERE child=? GROUP BY game', id),
+    receivedRounds: op === 'play' && b.id === id ? (b.rounds || []).map((r) => r.id) : [],
     profile: profile(child),
     others,
     stars: stars(id),
@@ -295,6 +348,13 @@ export function manage(op, b, c, push) {
       shop: all('SELECT * FROM shop'),
       backups: admin ? backups() : [],
       audit: admin ? all('SELECT * FROM audit ORDER BY time DESC LIMIT 40') : [],
+      rounds: all(
+        'SELECT child,game,mode,' +
+          totals +
+          ' FROM rounds WHERE date BETWEEN ? AND ? GROUP BY child,game,mode',
+        b.start || today(now - 29 * 86400000),
+        b.end || today(),
+      ),
       usage: all(
         'SELECT child,date,game,sum(seconds) seconds,sum(plays) plays FROM usage WHERE date>=? AND date<=? GROUP BY child,date,game',
         b.start || today(now - 29 * 86400000),
@@ -331,6 +391,7 @@ export function manage(op, b, c, push) {
         'devices',
         'children',
         'usage',
+        'rounds',
         'saves',
         'events',
         'shop',
@@ -349,7 +410,10 @@ export function manage(op, b, c, push) {
       )
       const child = b.mode === 'shared' ? '' : b.child
       const expiry = now + (b.mode === 'guest' ? 3600000 : 31536000000)
-      check(b.offlineDays === undefined || policies.some((p) => p.days === b.offlineDays), '离线时长无效')
+      check(
+        b.offlineDays === undefined || policies.some((p) => p.days === b.offlineDays),
+        '离线时长无效',
+      )
       const offline = offlineDays(b.mode, b.offlineDays, b.offline)
       if (op === 'approve') {
         const code = one(
@@ -429,7 +493,7 @@ export function manage(op, b, c, push) {
       run('UPDATE children SET archived=?,rev=rev+1 WHERE id=?', +!!b.archived, id)
     else if (op === 'delete') {
       check(row?.archived, '请先归档并验证管理员密码')
-      for (const t of ['usage', 'events', 'saves', 'devices'])
+      for (const t of ['usage', 'rounds', 'events', 'saves', 'devices'])
         run('DELETE FROM ' + t + ' WHERE child=?', id)
       run('DELETE FROM children WHERE id=?', id)
     } else if (op === 'reset') {

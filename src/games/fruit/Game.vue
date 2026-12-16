@@ -15,7 +15,23 @@ import {
   stopMusic,
   preload,
 } from '../../sdk/audio'
-import { optionsKey } from './options'
+import {
+  order,
+  wanted,
+  complete,
+  collect,
+  layoutTask,
+  menus,
+  segment,
+  addCut,
+  newSwing,
+  along,
+  type Swing,
+  type Task,
+} from './missions'
+import OrderCard from './OrderCard.vue'
+import { promptVoice } from '../../sdk/audio'
+import { fruitModes, optionsKey } from './options'
 import { scene, flesh, powers } from './scene'
 import { hits, type Point } from './tracking'
 import { camera } from './camera'
@@ -26,7 +42,7 @@ import ResultPanel from './ResultPanel.vue'
 import { STROKE_COLORS } from './trail'
 import { createCombo } from './combo'
 import { createFx, type Stroke } from './fx'
-import { Kind, comboPoints, multiBonus, waveAt, isCloud } from './kinds'
+import { Kind, comboPoints, waveAt, isCloud } from './kinds'
 import {
   type Body,
   make,
@@ -36,12 +52,11 @@ import {
   batchSize,
   step,
   slice,
-  compact,
   caps,
 } from './physics'
 const game = useGame(),
   props = defineProps<PlayProps>()
-const { gesture, timed, home } = inject(optionsKey)!
+const { gesture, timed, home, mode } = inject(optionsKey)!
 const field = ref<HTMLElement>(),
   stainCanvas = ref<HTMLCanvasElement>(),
   canvas = ref<HTMLCanvasElement>(),
@@ -58,8 +73,31 @@ const cameraStatus = ref(''),
   waveName = ref(''),
   basket = ref(0),
   record = ref(false)
+const special = ['juice', 'training', 'duo'].includes(mode.value)
+const mixed = ref(false),
+  maxSwipe = ref(0),
+  misses = ref(0),
+  handPause = ref(false)
+const trackingFrames = ref(0)
+let trackingAge = 0,
+  frameTime = 0
+const recipes = () => Math.min(menus.length, game.round.count('recipes') + 1)
+const recipe = ref(game.round.count('recipes') % recipes())
+const task = ref<Task | null>(special ? order(mode.value, props.level, recipe.value) : null)
 const slot = computed(() =>
-  timed.value ? (gesture.value ? 'handbest' : 'touchbest') : gesture.value ? 'airbest' : 'freebest',
+  special
+    ? mode.value + 'best'
+    : mixed.value
+      ? timed.value
+        ? 'mixedtimebest'
+        : 'mixedbest'
+      : timed.value
+        ? gesture.value
+          ? 'handbest'
+          : 'touchbest'
+        : gesture.value
+          ? 'airbest'
+          : 'freebest',
 )
 const best = ref(0),
   power = ref(''),
@@ -71,7 +109,63 @@ const tutorialKey = 'fruitTutorial:' + profile.id,
   bigKey = 'fruitBig:' + profile.id
 const showHint = ref(!localStorage[tutorialKey]),
   big = ref(localStorage[bigKey] === '1')
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+const calm = computed(() => game.calm)
+const help = computed(
+  () => game.assist && !timed.value && misses.value >= 2 && (!special || props.level === 1),
+)
+const backdrop = ref(localStorage['orchard:' + profile.id] || 'day')
+const savedRound = ref<{ id: string; seconds: number }>()
+const missionSlot = mode.value + 'run'
+function saveTask() {
+  if (!task.value || !game.round.id || state.value === 'done') return
+  void game.storage.save(missionSlot, {
+    task: task.value,
+    id: game.round.id,
+    seconds: game.round.seconds,
+    score: score.value,
+    count: count.value,
+    peak: peak.value,
+    maxSwipe: maxSwipe.value,
+    mixed: mixed.value,
+    gesture: gesture.value,
+  })
+}
+if (special)
+  game.defer(
+    game.storage
+      .load<any>(missionSlot)
+      .then((saved) => {
+        const t = saved?.task
+        if (
+          !t ||
+          t.mode !== mode.value ||
+          !menus[t.recipe] ||
+          !Array.isArray(t.done) ||
+          !t.done.every((x: unknown) => typeof x === 'boolean') ||
+          complete(t)
+        )
+          return
+        if (
+          ![saved.count, saved.score, saved.maxSwipe, saved.peak].every(
+            (x) => Number.isSafeInteger(x) && x >= 0 && x <= 10000000,
+          )
+        )
+          return
+        const expected = order(mode.value, props.level, t.recipe)
+        if (expected.targets.length !== t.done.length) return
+        task.value = { ...expected, done: t.done }
+        recipe.value = t.recipe
+        savedRound.value = { id: saved.id, seconds: saved.seconds }
+        score.value = saved.score
+        count.value = saved.count
+        peak.value = saved.peak
+        maxSwipe.value = saved.maxSwipe
+        mixed.value = saved.mixed || saved.gesture !== gesture.value
+        ready()
+      })
+      .catch(() => {}),
+  )
+const swings = new Map<string, Swing>()
 let w = 900,
   r = 55,
   now = 0,
@@ -96,9 +190,15 @@ let lastHand = '',
 let bodies: Body[] = []
 const streak = createCombo()
 const strokes = new Map<string, Stroke>()
-const juice = createFx({ particles: () => game.loop.quality.particles, tier: () => game.loop.tier, calm })
+const juice = createFx({
+  particles: () => game.loop.quality.particles,
+  tier: () => game.loop.tier,
+  get calm() {
+    return calm.value
+  },
+})
 const buzz = (ms: number) => {
-  if (!calm && navigator.vibrate) navigator.vibrate(ms)
+  if (!calm.value && navigator.vibrate) navigator.vibrate(ms)
 }
 const colors = STROKE_COLORS
 const trailKey = 'fruitTrail:' + profile.id + ':' + props.level
@@ -113,9 +213,30 @@ function toggleBig() {
 }
 function ready() {
   best.value = game.storage.read<number>(slot.value) || 0
+  if (task.value) {
+    const ids = wanted(task.value)
+    bodies = ids.map((i, j) =>
+      make(
+        task.value!.mode === 'duo'
+          ? w * (i % 2 ? 0.74 : 0.26)
+          : w / 2 + (j - (ids.length - 1) / 2) * Math.min(r * 2.5, w * 0.46),
+        295,
+        task.value!.targets[i],
+        r,
+      ),
+    )
+    return
+  }
   bodies = [2, 0, 1].map((type, i) => make(w / 2 + (i - 1) * r * 2.4, 295, type, r))
 }
 function reset() {
+  if (task.value) {
+    recipe.value = (recipe.value + 1) % recipes()
+    task.value = order(mode.value, props.level, recipe.value)
+  }
+  misses.value = maxSwipe.value = 0
+  mixed.value = handPause.value = false
+  savedRound.value = undefined
   state.value = 'ready'
   now = next = double = freeze = rain = played = hitstop = shake = lastSave = 0
   score.value = peak.value = count.value = basket.value = 0
@@ -127,6 +248,7 @@ function reset() {
   dirty = lostHint = record.value = false
   waveName.value = ''
   strokes.clear()
+  swings.clear()
   juice.clear()
   notice.value = ''
   ready()
@@ -136,13 +258,19 @@ function disconnect() {
   stopCamera?.()
   stopCamera = undefined
   strokes.clear()
+  swings.clear()
+  trackingFrames.value = trackingAge = 0
   connected.value = false
 }
 function touch(reason = '') {
   disconnect()
+  if (gesture.value && state.value === 'playing') mixed.value = true
+  if (handPause.value) game.round.resume()
+  handPause.value = false
   gesture.value = false
   notice.value = reason
   best.value = game.storage.read<number>(slot.value) || 0
+  if (state.value === 'playing') startMusic()
 }
 function connect() {
   disconnect()
@@ -154,10 +282,24 @@ function connect() {
     (points) => {
       if (!connected.value && state.value === 'ready') game.audio.speak('hands')
       connected.value = true
-      if (points.length) seen = now
+      trackingFrames.value = points.length ? trackingFrames.value + 1 : 0
+      if (points.length) {
+        seen = now
+        trackingAge = 0
+      }
       cameraStatus.value = points.length ? '已识别 ' + points.length + ' 只手' : '请张开小手'
-      for (const id of strokes.keys()) if (!points.some((p) => 'h' + p.id === id)) strokes.delete(id)
-      points.forEach((p) => move('h' + p.id, { x: p.x * w, y: p.y * 600 }, p.moving))
+      for (const id of strokes.keys())
+        if (!points.some((p) => 'h' + p.id === id)) {
+          strokes.delete(id)
+          swings.delete(id)
+        }
+      points.forEach((p) =>
+        move(
+          'h' + p.id,
+          { x: p.x * w, y: p.y * 600 },
+          p.moving && trackingFrames.value >= 3 && !handPause.value,
+        ),
+      )
     },
     touch,
   )
@@ -165,13 +307,17 @@ function connect() {
 watch(
   () => props.paused,
   (v) => {
+    frameTime = 0
     if (v) {
       flush()
+      saveTask()
+      strokes.clear()
+      swings.clear()
       stopMusic()
       disconnect()
     } else {
       connect()
-      if (state.value === 'playing') startMusic()
+      if (state.value === 'playing' && !handPause.value) startMusic()
     }
   },
 )
@@ -189,16 +335,32 @@ function flush() {
   dirty = false
   lastSave = now
   const store = game.storage
-  allTime.value = Math.max(score.value, allTime.value)
-  void store.save(slot.value, score.value)
-  void store.submitScore(score.value)
+  if (!special && !mixed.value) allTime.value = Math.max(score.value, allTime.value)
+  if (!special || state.value === 'done') void store.save(slot.value, score.value)
+  if (!special && !mixed.value) void store.submitScore(score.value)
   void store.save('totalbest', total)
   void store.save('melonbest', melons)
 }
-game.own(flush)
+game.beforeClose(() => {
+  flush()
+  saveTask()
+})
+watch(
+  () => game.calm,
+  (v) => {
+    if (v) shake = hitstop = 0
+  },
+)
 function finish() {
   if (state.value === 'done') return
   state.value = 'done'
+  if (task.value) void game.storage.save(missionSlot, null)
+  game.round.finish(fruitModes[mode.value], {
+    combo: peak.value,
+    cuts: count.value,
+    recipes: Number(!!task.value && mode.value !== 'training'),
+    missions: Number(!!task.value),
+  })
   disconnect()
   stopMusic()
   dirty = true
@@ -209,7 +371,7 @@ function finish() {
   game.audio.speak('finish')
 }
 const gravity = gravityFor(easy, scale)
-const cap = () => caps[game.loop.tier]
+const cap = () => caps[2]
 const airborne = () => bodies.reduce((n, o) => n + (o.side ? 0 : 1), 0)
 function launch() {
   const wave = waveAt(played)
@@ -221,30 +383,67 @@ function launch() {
     wave,
     rush: timed.value && seconds.value <= 10,
   })
+  if (task.value) {
+    if (airborne() === 0) {
+      const batch = launchBatch({ w, r, gravity, count: 2, easy, wave, clouds: false })
+      const required = layoutTask(task.value, batch, w, r, gravity, help.value)
+      // Keep a clear diagonal to the requested fruit. Extras give ordinary points.
+      if (task.value.mode === 'juice' && required.length === 1 && !help.value && w > r * 7.5) {
+        const extra = batch[1]
+        extra.type = Kind.Peach
+        extra.vx = 0
+        extra.x = w * (count.value % 2 ? 0.17 : 0.83)
+        required.push(extra)
+      }
+      bodies.push(...required)
+      launchSound()
+    }
+    next = now + 0.2
+    return
+  }
   if (n) {
     bodies.push(...launchBatch({ w, r, gravity, count: n, easy, wave, clouds }))
     launchSound()
   }
   next = now + launchGap({ rain: rain > now, easy, elapsed: played, wave, scale })
 }
-function advance(real: number) {
+function advance(delta: number) {
+  const stamp = performance.now()
+  const real = frameTime ? (stamp - frameTime) / 1000 : delta
+  frameTime = stamp
   if (state.value === 'done') return
-  let dt = real
+  if (gesture.value && state.value === 'playing') {
+    trackingAge += real
+    if (trackingAge > 1.5 && !handPause.value) {
+      game.round.suspend()
+      handPause.value = true
+      strokes.clear()
+      swings.clear()
+      stopMusic()
+    }
+    if (handPause.value) return
+  }
+  let dt = delta
   if (hitstop > 0) {
     hitstop -= real
-    dt = real * 0.12
+    dt = delta * 0.12
   }
   shake = Math.max(0, shake - real * 5)
   now += dt
   if (double > now || freeze > now || rain > now)
-    power.value = [double > now ? '双倍积分' : '', freeze > now ? '冰冻' : '', rain > now ? '水果雨' : '']
+    power.value = [
+      double > now ? '双倍积分' : '',
+      freeze > now ? '冰冻' : '',
+      rain > now ? '水果雨' : '',
+    ]
       .filter(Boolean)
       .join(' · ')
   else if (power.value) power.value = ''
   if (state.value === 'playing') {
-    played += dt
+    played += real
+
     if (timed.value) {
-      remaining -= dt
+      remaining -= real
       if (remaining <= 0) {
         seconds.value = 0
         finish()
@@ -268,8 +467,14 @@ function advance(real: number) {
       notice.value = lost ? '把小手移到画面里来' : ''
     }
   }
-  const missed = step(bodies, dt, { gravity, frozen: freeze > now, idle: state.value === 'ready', now })
+  const missed = step(bodies, help.value ? dt * 0.75 : dt, {
+    gravity,
+    frozen: freeze > now,
+    idle: state.value === 'ready',
+    now,
+  })
   if (missed) {
+    misses.value += missed
     miss()
     if (easy) basket.value++
   }
@@ -290,6 +495,8 @@ function cutPower(i: number) {
 }
 function begin() {
   state.value = 'playing'
+  game.round.start(savedRound.value)
+  if (task.value) promptVoice(task.value.mode === 'duo' ? '左边切西瓜，右边切橙子' : '跟着图案切水果')
   next = now + 0.7
   lastVoice = now
   for (const b of bodies) b.vy = -185
@@ -300,8 +507,8 @@ function begin() {
   fanfare('start')
   startMusic()
 }
-function move(id: string, p: Point, moving: boolean) {
-  if (props.paused || state.value === 'done') return
+function move(id: string, p: Point, moving: boolean, stamp = performance.now()) {
+  if (props.paused || !game.active || handPause.value || state.value === 'done') return
   let s = strokes.get(id)
   if (!s) {
     const used = new Set([...strokes.values()].map((s) => s.color))
@@ -309,33 +516,51 @@ function move(id: string, p: Point, moving: boolean) {
     strokes.set(id, s)
   }
   const a = s.points.at(-1)
-  if (!moving || (a && now - a.t > 0.22)) s.points = []
-  s.points.push({ ...p, t: now })
-  if (!moving || !a || (id.startsWith('h') && now - a.t > 0.22)) return
+  let swing = swings.get(id)
+  const stale = !swing || stamp - swing.at > 220
+  if (!moving || !a || !swing || stale) {
+    swing = newSwing(p.x, w, stamp)
+    swings.set(id, swing)
+    s.points = [{ ...p, t: now }]
+    if (!moving || !a || id.startsWith('h')) return
+  }
   const dx = p.x - a.x,
     dy = p.y - a.y,
     len = Math.hypot(dx, dy)
   if (len < 1) return
-  swish(Math.min(1, len / 70))
-  let cuts = 0
-  // Walk backwards: slicing removes index k and appends halves, which never shifts lower indexes.
-  for (let k = bodies.length - 1; k >= 0; k--) {
-    const o = bodies[k]
-    if (!o || o.side || !hits(a, p, o, r)) continue
+  const speed = segment(swing, dx, dy, stamp)
+  s.speed = speed
+  s.points.push({ ...p, t: now })
+  swish(Math.min(1, speed / 2))
+  const targets = bodies
+    .filter((o) => !o.side && hits(a, p, o, r))
+    .sort((l, right) => along(a, p, l, r) - along(a, p, right, r))
+  for (const o of targets) {
+    if (task.value?.mode === 'duo' && swing.side !== (o.x < w / 2 ? 0 : 1)) continue
+    const k = bodies.indexOf(o)
+    if (k < 0) continue
     if (state.value === 'ready') begin()
     const i = o.type
     if (isCloud(i)) {
       streak.reset()
       if (timed.value) remaining = Math.max(1, remaining - 3)
       cloudSound()
-      shake = calm ? 0 : 0.5
+      shake = calm.value ? 0 : 0.5
       juice.text(o.x, o.y - r, '乌云！-3 秒', '#8f98ab')
       buzz(45)
       bodies.splice(k, 1)
       continue
     }
-    cuts++
-    const combo = streak.hit(now)
+    const bonus = addCut(swing, i)
+    maxSwipe.value = Math.max(maxSwipe.value, swing.count)
+    if (bonus) {
+      score.value += bonus
+      juice.text(p.x, Math.max(90, p.y - r), '一刀' + swing.count + '果 +' + bonus, '#ffd82a', 1.25)
+      buzz(35)
+    }
+    if (!task.value || collect(task.value, i, swing.side, swing.fruit))
+      misses.value = Math.max(0, misses.value - 1)
+    const combo = streak.hit(played)
     const otherHand = lastHand !== id
     lastHand = id
     peak.value = Math.max(peak.value, combo)
@@ -356,32 +581,47 @@ function move(id: string, p: Point, moving: boolean) {
     }))
       game.achievements.emit(name)
     dirty = true
-    splash(i, combo)
-    if (!calm) hitstop = Math.max(hitstop, combo >= 5 ? 0.06 : 0.035)
-    if (combo >= 8 && !calm) shake = Math.max(shake, 0.25)
+    splash(i, combo, calm.value)
+    if (!calm.value) hitstop = Math.max(hitstop, combo >= 5 ? 0.06 : 0.035)
+    if (combo >= 8 && !calm.value) shake = Math.max(shake, 0.25)
     if (now - lastVoice > 7 && (combo === 3 || i === Kind.Double)) {
-      game.audio.speak(i === Kind.Double ? 'gold' : ['combo', 'again', 'great'][Math.floor(Math.random() * 3)])
+      game.audio.speak(
+        i === Kind.Double ? 'gold' : ['combo', 'again', 'great'][Math.floor(Math.random() * 3)],
+      )
       lastVoice = now
     }
     juice.cut(
-      { x: o.x, y: o.y, r, color: flesh[i], dx, dy, len, combo },
+      { x: o.x, y: o.y, r, color: flesh[i], dx, dy, len, combo, kind: i, speed },
       (powers[i - 8] || (combo > 1 ? combo + ' 连切' : '')) + ' +' + points,
     )
     buzz(combo >= 5 ? 20 : 10)
     bodies.splice(k, 1)
-    bodies.push(...slice(o, dx, dy, len))
-  }
-  const bonus = multiBonus(cuts)
-  if (bonus) {
-    score.value += bonus
-    dirty = true
-    juice.text(p.x, Math.max(90, p.y - r), '一刀' + cuts + '果 +' + bonus, '#ffd82a', 1.25)
-    buzz(35)
-    if (now - lastVoice > 3) {
-      game.audio.speak('great')
-      lastVoice = now
+    bodies.push(...slice(o, dx, dy, len, speed))
+    if (task.value && complete(task.value)) {
+      finish()
+      return
     }
   }
+  if (targets.length) saveTask()
+}
+function resumeHands() {
+  if (trackingFrames.value < 3) return
+  game.round.resume()
+  trackingAge = 0
+  handPause.value = false
+  swings.clear()
+  strokes.clear()
+  startMusic()
+}
+function chooseRecipe(i: number) {
+  if (savedRound.value || state.value !== 'ready') return
+  recipe.value = i
+  task.value = order(mode.value, props.level, i)
+  ready()
+}
+function switchScene() {
+  backdrop.value = backdrop.value === 'day' ? 'dusk' : 'day'
+  localStorage['orchard:' + profile.id] = backdrop.value
 }
 onMounted(() => {
   const el = field.value!,
@@ -404,6 +644,7 @@ onMounted(() => {
       o.r = r
     }
     strokes.clear()
+    swings.clear()
     juice.dirty = true
     if (state.value === 'ready') ready()
   }
@@ -413,19 +654,21 @@ onMounted(() => {
   game.own(() => observer.disconnect())
   resize()
   game.input.bind(fx, (e) => {
-    if (gesture.value) return
+    if (gesture.value || (e.type !== 'pointerdown' && !swings.has('p' + e.pointerId))) return
     const id = 'p' + e.pointerId
     if (e.type === 'pointerdown') {
       strokes.delete(id)
-      move(id, game.input.point(e, el, w, 600), false)
+      move(id, game.input.point(e, el, w, 600), false, e.timeStamp)
     } else if (e.type === 'pointermove') {
       // Fast swipes arrive as one event per frame; coalesced events keep every sample so no fruit is skipped.
       const events = e.getCoalescedEvents?.()
-      for (const s of events?.length ? events : [e]) move(id, game.input.point(s, el, w, 600), true)
-    } else if (e.type === 'pointerup') move(id, game.input.point(e, el, w, 600), true)
+      for (const s of events?.length ? events : [e])
+        move(id, game.input.point(s, el, w, 600), true, s.timeStamp)
+    } else if (e.type === 'pointerup') move(id, game.input.point(e, el, w, 600), true, e.timeStamp)
     if (e.type !== 'pointerdown' && e.type !== 'pointermove') {
       const s = strokes.get(id)
       if (s) s.live = false
+      swings.delete(id)
     }
   })
   let settled = false
@@ -437,7 +680,10 @@ onMounted(() => {
       h = Math.round(el.clientHeight * ratio),
       width = Math.round(el.clientWidth * ratio)
     if (!h || !width) return
-    el.style.transform = shake > 0 ? `translate(${(Math.random() - 0.5) * shake * 14}px,${(Math.random() - 0.5) * shake * 14}px)` : ''
+    el.style.transform =
+      shake > 0
+        ? `translate(${(Math.random() - 0.5) * shake * 14}px,${(Math.random() - 0.5) * shake * 14}px)`
+        : ''
     if (fx.width !== width || fx.height !== h) {
       fx.width = sc.width = width
       fx.height = sc.height = h
@@ -451,22 +697,84 @@ onMounted(() => {
     c.setTransform(width / w, 0, 0, h / 600, 0, 0)
     c.clearRect(0, 0, w, 600)
     view.draw(bodies, w, 600, ratio, c)
+    if (help.value)
+      for (const b of bodies)
+        if (
+          !b.side &&
+          !isCloud(b.type) &&
+          (!task.value || wanted(task.value).some((i) => task.value!.targets[i] === b.type))
+        ) {
+          c.beginPath()
+          c.arc(b.x, b.y, r + 6, 0, Math.PI * 2)
+          c.lineWidth = 4
+          c.strokeStyle = '#fff899'
+          c.stroke()
+        }
     juice.paint(c, { w, r, now, strokes: strokes.values(), skin: skin.value })
   })
   if (!props.paused) connect()
 })
 </script>
 <template>
-  <div ref="field" class="orchard">
-    <canvas ref="stainCanvas" class="stain" /><canvas ref="canvas" class="fruit" /><canvas ref="overlay" class="effect" />
+  <div ref="field" class="orchard" :class="{ dusk: backdrop === 'dusk', calm }">
+    <canvas ref="stainCanvas" class="stain" /><canvas ref="canvas" class="fruit" /><canvas
+      ref="overlay"
+      class="effect"
+    />
+    <OrderCard v-if="task && state !== 'done'" :task="task" :help="help" />
+    <div
+      v-if="task && !gesture && state === 'ready' && mode === 'juice' && !savedRound"
+      class="recipe-list"
+    >
+      <button
+        v-for="(m, i) in menus"
+        :disabled="i >= recipes()"
+        :aria-pressed="i === recipe"
+        @click="chooseRecipe(i)"
+      >
+        {{ i >= recipes() ? '🔒 ' + i + ' 杯' : m.name }}
+      </button>
+    </div>
+    <div v-if="handPause" class="hand-wait">
+      <strong>小手回来再继续</strong>
+      <button :disabled="!connected || trackingFrames < 3" @click="resumeHands">继续隔空</button>
+      <button @click="touch()">切换触屏</button>
+    </div>
     <Hud
-      v-bind="{ state, score, seconds, timed, allTime, gesture, connected, notice, showHint, big, waveName, power, easy, basket }"
+      :mission="!!task"
+      :restored="!!savedRound"
+      v-bind="{
+        state,
+        score,
+        seconds,
+        timed,
+        allTime,
+        gesture,
+        connected,
+        notice,
+        showHint,
+        big,
+        waveName,
+        power,
+        easy,
+        basket,
+      }"
       @finish="finish"
       @toggle-big="toggleBig"
     />
-    <CameraPanel ref="cam" :visible="gesture && state !== 'done'" :status="cameraStatus" @touch="touch()" />
+    <CameraPanel
+      ref="cam"
+      :visible="gesture && !handPause && state !== 'done'"
+      :status="cameraStatus"
+      @touch="touch()"
+    />
     <ResultPanel
       v-if="state === 'done'"
+      :mixed="mixed"
+      :max-swipe="maxSwipe"
+      :mission="task?.mode"
+      :scene="backdrop"
+      @scene="switchScene"
       v-bind="{ record, score, count, peak, gesture, best, total, skin }"
       @choose="choose"
       @home="home"
@@ -497,5 +805,57 @@ canvas {
 }
 .effect {
   cursor: crosshair;
+}
+
+.orchard.dusk {
+  background:
+    url(/park.svg) bottom center/100% auto no-repeat,
+    linear-gradient(#7a75c4, #ffb599 74%, #ffdf95);
+}
+.calm :deep(*) {
+  animation: none !important;
+  transition: none !important;
+}
+.recipe-list,
+.hand-wait {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  z-index: 3;
+}
+.recipe-list {
+  left: 0;
+  right: 0;
+  bottom: 2%;
+  pointer-events: none;
+}
+.recipe-list button,
+.hand-wait button {
+  min-height: 48px;
+  padding: 6px 12px;
+  background: #fff7df;
+  border-radius: 20px;
+  pointer-events: auto;
+  font-size: clamp(13px, 2vmin, 18px);
+}
+.recipe-list button[aria-pressed='true'] {
+  background: #186847;
+  color: white;
+}
+.hand-wait {
+  inset: 0;
+  flex-direction: column;
+  background: #134f4dda;
+  color: white;
+}
+.hand-wait button {
+  color: #134f4d;
+}
+@media (max-width: 540px) {
+  .recipe-list button {
+    padding: 3px 6px;
+  }
 }
 </style>

@@ -1,20 +1,21 @@
+import type { Point } from './challenges'
 import * as T from 'three'
-import {
-  LANE_HALF_W,
-  GUTTER_CENTER_X,
-  HEAD_PIN_Z,
-  PIT_Z,
-  type PhysicsWorld,
-} from './physics'
+import { LANE_HALF_W, GUTTER_CENTER_X, HEAD_PIN_Z, PIT_Z, type PhysicsWorld } from './physics'
 
-export type BallSkin = 'cyan' | 'nebula' | 'solar'
+export type BallSkin = 'cyan' | 'nebula' | 'solar' | 'jade' | 'coral'
 
 export interface AimOverlay {
   visible: boolean
   x: number
-  angle: number
-  power: number
-  longGuide: boolean
+  path: Point[]
+  trace: Point[]
+  targets: number[]
+  calm: boolean
+  follow: boolean
+  focus: boolean
+  mint: boolean
+  particles: number
+  star: boolean
 }
 
 export interface BowlingRenderer {
@@ -24,11 +25,14 @@ export interface BowlingRenderer {
   flashBumper(side: -1 | 1): void
   burst(x: number, z: number, color?: string, count?: number): void
   render(world: PhysicsWorld, aim: AimOverlay, dt: number): void
+  laneWidth(): number
   isWebGL(): boolean
   destroy(): void
 }
 
 const SKIN_COLORS: Record<BallSkin, { base: string; stripe: string; glow: number }> = {
+  jade: { base: '#00bf83', stripe: '#bcff6a', glow: 0x26ffb7 },
+  coral: { base: '#ff4866', stripe: '#ffad75', glow: 0xff4454 },
   cyan: { base: '#0fd8ff', stripe: '#a5fffa', glow: 0x22f2ff },
   nebula: { base: '#a63cff', stripe: '#ff70e4', glow: 0xd058ff },
   solar: { base: '#ff9a1f', stripe: '#fff07c', glow: 0xffc13b },
@@ -198,7 +202,10 @@ interface Spark {
   color: string
 }
 
-export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: BallSkin = 'cyan'): BowlingRenderer {
+export function createBowlingRenderer(
+  canvas: HTMLCanvasElement,
+  initialSkin: BallSkin = 'cyan',
+): BowlingRenderer {
   let width = 900
   let height = 600
   let dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -219,6 +226,10 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
   let ballLight: T.PointLight | null = null
   let bumperLeft: T.Mesh | null = null
   let bumperRight: T.Mesh | null = null
+  let pastLine: T.Line | null = null
+  let floor: T.MeshStandardMaterial | null = null
+  let density = 1
+  const markers = new Map<number, T.Mesh>()
   let aimLine: T.Line | null = null
   let aimDot: T.Mesh | null = null
   let planetGroup: T.Group | null = null
@@ -245,7 +256,8 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
       if (!ctx2d && canvas.parentElement) {
         fallbackCanvas = document.createElement('canvas')
         fallbackCanvas.className = canvas.className
-        fallbackCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;'
+        fallbackCanvas.style.cssText =
+          'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;'
         canvas.parentElement.appendChild(fallbackCanvas)
         ctx2d = fallbackCanvas.getContext('2d')
       }
@@ -261,7 +273,12 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
 
   function initThree() {
     try {
-      renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
+      renderer = new T.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance',
+      })
       renderer.setClearColor(0x06091c, 1)
       renderer.setPixelRatio(dpr)
       renderer.setSize(width, height, false)
@@ -290,7 +307,12 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
       const starCount = 340
       const starPos = new Float32Array(starCount * 3)
       const starCol = new Float32Array(starCount * 3)
-      const palette = [new T.Color(0x66f7ff), new T.Color(0xff77f5), new T.Color(0xffe072), new T.Color(0xffffff)]
+      const palette = [
+        new T.Color(0x66f7ff),
+        new T.Color(0xff77f5),
+        new T.Color(0xffe072),
+        new T.Color(0xffffff),
+      ]
       for (let i = 0; i < starCount; i++) {
         starPos[i * 3] = (Math.random() - 0.5) * 34
         starPos[i * 3 + 1] = 1.2 + Math.random() * 14
@@ -303,7 +325,12 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
       const starGeo = new T.BufferGeometry()
       starGeo.setAttribute('position', new T.BufferAttribute(starPos, 3))
       starGeo.setAttribute('color', new T.BufferAttribute(starCol, 3))
-      const starMat = new T.PointsMaterial({ size: 0.14, vertexColors: true, transparent: true, opacity: 0.9 })
+      const starMat = new T.PointsMaterial({
+        size: 0.14,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.9,
+      })
       starField = new T.Points(starGeo, starMat)
       scene.add(starField)
       disposables.push(starGeo, starMat)
@@ -336,6 +363,7 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
         roughness: 0.25,
         metalness: 0.18,
       })
+      floor = laneMat
       const laneMesh = new T.Mesh(laneGeo, laneMat)
       laneMesh.position.set(0, -0.07, -laneLen / 2 + 0.8)
       scene.add(laneMesh)
@@ -417,7 +445,7 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
         new T.Vector2(0.052, 0.0),
         new T.Vector2(0.078, 0.11),
         new T.Vector2(0.068, 0.22),
-        new T.Vector2(0.036, 0.30),
+        new T.Vector2(0.036, 0.3),
         new T.Vector2(0.044, 0.37),
         new T.Vector2(0.034, 0.43),
         new T.Vector2(0.0, 0.44),
@@ -433,9 +461,18 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
       })
       disposables.push(pinGeo, pinTex, pinMat)
 
+      const markerGeo = new T.RingGeometry(0.105, 0.132, 32)
+      markerGeo.rotateX(-Math.PI / 2)
+      const markerMat = new T.MeshBasicMaterial({ color: 0xffe85b, side: T.DoubleSide })
+      disposables.push(markerGeo, markerMat)
       for (let i = 0; i < 10; i++) {
         const g = new T.Group()
-        const m = new T.Mesh(pinGeo, pinMat)
+        const m = new T.Mesh(pinGeo, pinMat.clone())
+        disposables.push(m.material)
+        const marker = new T.Mesh(markerGeo, markerMat)
+        marker.position.y = 0.025
+        g.add(marker)
+        markers.set(i, marker)
         m.rotation.y = Math.PI
         g.add(m)
         g.visible = false
@@ -445,10 +482,20 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
       }
 
       // 发光瞄准线 + 瞄准光点
-      const aimGeo = new T.BufferGeometry().setFromPoints([
-        new T.Vector3(0, 0.03, -0.4),
-        new T.Vector3(0, 0.03, -6),
-      ])
+      const lineBuffer = () => {
+        const g = new T.BufferGeometry()
+        g.setAttribute('position', new T.BufferAttribute(new Float32Array(300 * 3), 3))
+        g.setAttribute('lineDistance', new T.BufferAttribute(new Float32Array(300), 1))
+        return g
+      }
+      const aimGeo = lineBuffer()
+      pastLine = new T.Line(
+        lineBuffer(),
+        new T.LineBasicMaterial({ color: 0xf7d9ff, transparent: true, opacity: 0.42 }),
+      )
+      pastLine.frustumCulled = false
+      scene.add(pastLine)
+      disposables.push(pastLine.geometry, pastLine.material as T.Material)
       const aimMat = new T.LineDashedMaterial({
         color: 0x38f5ff,
         dashSize: 0.35,
@@ -457,7 +504,7 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
         opacity: 0.9,
       })
       aimLine = new T.Line(aimGeo, aimMat)
-      aimLine.computeLineDistances()
+      aimLine.frustumCulled = false
       scene.add(aimLine)
 
       const dotGeo = new T.RingGeometry(0.05, 0.11, 24)
@@ -557,6 +604,7 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
   }
 
   function burst(x: number, z: number, color = '#38f5ff', count = 16) {
+    count = Math.round(count * density)
     for (let i = 0; i < count; i++) {
       if (sparks.length >= MAX_SPARKS) sparks.shift()
       const a = Math.random() * Math.PI * 2
@@ -623,7 +671,7 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
     const fl = project(-LANE_HALF_W, PIT_Z)
     const fr = project(LANE_HALF_W, PIT_Z)
 
-    c.fillStyle = '#141e52'
+    c.fillStyle = aim.mint ? '#064351' : '#141e52'
     c.beginPath()
     c.moveTo(bl.sx, bl.sy)
     c.lineTo(br.sx, br.sy)
@@ -638,17 +686,26 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
 
     // 瞄准线
     if (aim.visible) {
-      const p0 = project(aim.x, 0.4)
-      const len = aim.longGuide ? 8.5 : 5.2
-      const p1 = project(aim.x + Math.sin(aim.angle) * len, 0.4 + Math.cos(aim.angle) * len)
-      c.strokeStyle = '#38f5ff'
-      c.lineWidth = 3
-      c.setLineDash([8, 6])
-      c.beginPath()
-      c.moveTo(p0.sx, p0.sy)
-      c.lineTo(p1.sx, p1.sy)
-      c.stroke()
-      c.setLineDash([])
+      for (const list of [aim.trace, aim.path]) {
+        c.strokeStyle = list === aim.path ? '#38f5ff' : '#fbe2ff77'
+        c.lineWidth = 3
+        c.setLineDash([8, 6])
+        c.beginPath()
+        for (const p of list) {
+          const pt = project(p.x, p.z)
+          c.lineTo(pt.sx, pt.sy)
+        }
+        c.stroke()
+        c.setLineDash([])
+      }
+      const end = aim.path.at(-1)
+      if (end) {
+        const p = project(end.x, end.z)
+        c.fillStyle = '#ff52e5'
+        c.beginPath()
+        c.arc(p.sx, p.sy, 6, 0, Math.PI * 2)
+        c.fill()
+      }
     }
 
     // 球瓶（按远到近排序）
@@ -659,7 +716,14 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
       c.save()
       c.translate(p.sx, p.sy)
       if (pin.tilt > 0.05) c.rotate(pin.tilt * (pin.tiltDirX >= 0 ? 1 : -1))
-      c.fillStyle = pin.fallen ? '#ffe066' : '#eef5ff'
+      if (aim.targets.includes(pin.id)) {
+        c.strokeStyle = '#ffe156'
+        c.lineWidth = 3
+        c.beginPath()
+        c.ellipse(0, 0, r * 1.6, r * 0.55, 0, 0, Math.PI * 2)
+        c.stroke()
+      }
+      c.fillStyle = pin.fallen || (aim.star && aim.targets.includes(pin.id)) ? '#ffe066' : '#eef5ff'
       c.beginPath()
       c.ellipse(0, -r * 1.4, r * 0.72, r * 1.6, 0, 0, Math.PI * 2)
       c.fill()
@@ -682,9 +746,26 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
     c.restore()
   }
 
+  function paintLine(line: T.Line, path: Point[]) {
+    line.visible = path.length > 1
+    if (!line.visible) return
+    const pos = line.geometry.getAttribute('position') as T.BufferAttribute
+    const distance = line.geometry.getAttribute('lineDistance') as T.BufferAttribute
+    let len = 0
+    for (let i = 0; i < path.length; i++) {
+      const p = path[i]
+      if (i) len += Math.hypot(p.x - path[i - 1].x, p.z - path[i - 1].z)
+      pos.setXYZ(i, p.x, 0.035, -p.z)
+      distance.setX(i, len)
+    }
+    pos.needsUpdate = distance.needsUpdate = true
+    line.geometry.setDrawRange(0, path.length)
+  }
   function render(world: PhysicsWorld, aim: AimOverlay, dt: number) {
     if (destroyed) return
-    animTime += dt
+    density = aim.calm ? 0 : aim.particles
+    if (!aim.calm) animTime += dt
+    if (floor) floor.color.setHex(aim.mint ? 0x5fffe2 : 0xffffff)
     stepSparks(dt)
 
     if (!webgl || !renderer || !scene || !camera || !ballMesh) {
@@ -693,15 +774,22 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
     }
 
     // 动态跟随镜头
-    const followZ = world.ball.launched ? Math.min(6.4, Math.max(0, world.ball.z - 1.2)) : 0
+    const followZ =
+      aim.follow && world.ball.launched
+        ? Math.min(aim.focus ? 10 : 6.4, Math.max(0, world.ball.z - 1.2))
+        : 0
     const targetCamZ = 3.55 - followZ * 0.78
     const targetCamY = 2.05 - followZ * 0.07
-    const targetCamX = world.ball.launched ? world.ball.x * 0.35 : aim.x * 0.35
+    const targetCamX = !aim.follow ? 0 : world.ball.launched ? world.ball.x * 0.35 : aim.x * 0.35
     const lerp = Math.min(1, dt * 7)
     camera.position.x += (targetCamX - camera.position.x) * lerp
     camera.position.y += (targetCamY - camera.position.y) * lerp
     camera.position.z += (targetCamZ - camera.position.z) * lerp
-    camera.lookAt(world.ball.x * 0.25, 0.22, -Math.min(HEAD_PIN_Z + 0.6, 7.2 + followZ * 0.6))
+    camera.lookAt(
+      aim.follow ? world.ball.x * 0.25 : 0,
+      0.22,
+      -Math.min(HEAD_PIN_Z + 0.6, 7.2 + followZ * 0.6),
+    )
 
     // 远景行星与星空缓动
     if (planetGroup) planetGroup.rotation.y = animTime * 0.14
@@ -744,6 +832,11 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
       const g = pinGroups.get(pin.id)
       if (!g) continue
       g.visible = true
+      const highlighted = aim.targets.includes(pin.id)
+      markers.get(pin.id)!.visible = highlighted && !pin.fallen
+      const mat = pinMeshes.get(pin.id)!.material as T.MeshStandardMaterial
+      mat.emissive.setHex(aim.star && highlighted ? 0xffb700 : 0x142252)
+      mat.emissiveIntensity = aim.star && highlighted ? 0.9 : 0.35
       g.position.set(pin.x, pin.z > PIT_Z ? -0.15 : 0, -pin.z)
       const scale = pin.radius / 0.064
       g.scale.setScalar(scale)
@@ -760,22 +853,13 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
     }
 
     // 同步瞄准线
-    if (aimLine && aimDot) {
-      aimLine.visible = aim.visible
-      aimDot.visible = aim.visible
-      if (aim.visible) {
-        const len = (aim.longGuide ? 8.6 : 5.2) * (0.65 + aim.power * 0.35)
-        const endX = aim.x + Math.sin(aim.angle) * len
-        const endZ = 0.4 + Math.cos(aim.angle) * len
-        const pos = aimLine.geometry.getAttribute('position') as T.BufferAttribute
-        pos.setXYZ(0, aim.x, 0.035, -0.4)
-        pos.setXYZ(1, endX, 0.035, -endZ)
-        pos.needsUpdate = true
-        aimLine.computeLineDistances()
-        aimDot.position.set(endX, 0.04, -endZ)
-        const pulse = 0.9 + Math.sin(animTime * 8) * 0.16
-        aimDot.scale.setScalar(pulse)
-      }
+    if (aimLine && aimDot && pastLine) {
+      paintLine(aimLine, aim.path)
+      paintLine(pastLine, aim.trace)
+      const end = aim.path.at(-1)
+      aimDot.visible = aim.visible && !!end
+      if (end) aimDot.position.set(end.x, 0.04, -end.z)
+      aimDot.scale.setScalar(1.1 + Math.sin(animTime * 8) * 0.16)
     }
 
     // 同步星光粒子
@@ -821,6 +905,12 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
 
   return {
     resize,
+    laneWidth() {
+      if (!webgl || !camera) return Math.min(width * 0.72, height * 0.6, 460) * 0.96
+      const left = new T.Vector3(-LANE_HALF_W, 0, -0.4).project(camera)
+      const right = new T.Vector3(LANE_HALF_W, 0, -0.4).project(camera)
+      return Math.max(40, ((right.x - left.x) * width) / 2)
+    },
     setSkin,
     setBumpers,
     flashBumper,

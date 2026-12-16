@@ -19,7 +19,7 @@ export const CONFIG = {
   },
 }
 
-export const SKINS = ['cyan', 'nebula', 'solar']
+export const SKINS = ['cyan', 'nebula', 'solar', 'jade', 'coral']
 export const CONTROLS = ['swipe', 'tap']
 
 export function configFor(level) {
@@ -248,7 +248,13 @@ export function currentTurn(rolls, level = 2) {
  */
 export function applyRoll(state, knockedInput) {
   if (state.done) {
-    return { state, event: 'done', knocked: 0, needReset: false, board: scoreBoard(state.rolls, state.level) }
+    return {
+      state,
+      event: 'done',
+      knocked: 0,
+      needReset: false,
+      board: scoreBoard(state.rolls, state.level),
+    }
   }
   const cfg = configFor(state.level)
   const standingSet = new Set(state.standing)
@@ -317,7 +323,10 @@ export function deserialize(raw) {
     if (!obj || obj.version !== 1) return null
     if (obj.level !== 1 && obj.level !== 2) return null
     const cfg = configFor(obj.level)
-    if (!Array.isArray(obj.rolls) || !obj.rolls.every((n) => Number.isInteger(n) && n >= 0 && n <= cfg.pins)) {
+    if (
+      !Array.isArray(obj.rolls) ||
+      !obj.rolls.every((n) => Number.isInteger(n) && n >= 0 && n <= cfg.pins)
+    ) {
       return null
     }
     if (!Array.isArray(obj.standing)) return null

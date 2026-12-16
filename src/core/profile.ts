@@ -22,7 +22,19 @@ export function defaults() {
     fun: 0,
     denyNew: false,
     known: games.map((g) => g.id),
-    options: {} as Record<string, { minutes: number; level: number }>,
+    options: {} as Record<
+      string,
+      {
+        minutes: number
+        level: number
+        assist?: boolean
+        competition?: boolean
+        calm?: boolean
+        fast?: boolean
+        cameraMotion?: boolean
+        slowmo?: boolean
+      }
+    >,
     plays: {} as Record<string, Record<string, number>>,
     custom: false,
     week: Array.from({ length: 7 }, (_, i) => ({
@@ -35,7 +47,7 @@ export function defaults() {
     stars: 0,
   }
 }
-function unique() {
+export function unique() {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   return [...bytes]
     .map((b) => b.toString(16).padStart(2, '0'))

@@ -15,8 +15,7 @@ export const volumes = reactive({
 })
 let audio: AudioContext | undefined
 let buses:
-  | { master: GainNode; sfx: GainNode; voice: GainNode; music: GainNode; reverb: GainNode }
-  | undefined
+  { master: GainNode; sfx: GainNode; voice: GainNode; music: GainNode; reverb: GainNode } | undefined
 let noiseBuffer: AudioBuffer | undefined
 const MAX_VOICES = 14
 let live = 0
@@ -123,7 +122,15 @@ function tone(e: NonNullable<ReturnType<typeof engine>>, o: Tone, out: GainNode 
   osc.start(t)
   osc.stop(t + o.dur + 0.02)
 }
-type Hiss = { f: number; q?: number; dur: number; gain?: number; to?: number; at?: number; type?: BiquadFilterType }
+type Hiss = {
+  f: number
+  q?: number
+  dur: number
+  gain?: number
+  to?: number
+  at?: number
+  type?: BiquadFilterType
+}
 function hiss(e: NonNullable<ReturnType<typeof engine>>, o: Hiss, out: GainNode = e.sfx) {
   const t = e.ctx.currentTime + (o.at ?? 0),
     src = e.ctx.createBufferSource(),
@@ -186,7 +193,14 @@ export function boing(from = 460, to = 210, dur = 0.28, gain = 0.14) {
   const e = engine()
   if (!e || busy()) return
   tone(e, { f: from, to, dur: dur * 0.6, gain, type: 'sine' })
-  tone(e, { f: to * 1.15, to: to * 0.85, dur: dur * 0.55, gain: gain * 0.7, type: 'triangle', at: dur * 0.32 })
+  tone(e, {
+    f: to * 1.15,
+    to: to * 0.85,
+    dur: dur * 0.55,
+    gain: gain * 0.7,
+    type: 'triangle',
+    at: dur * 0.32,
+  })
 }
 
 export function note(freq = 523.25, duration = 0.2) {
@@ -216,14 +230,29 @@ const timbre: { body: number; air: number; wet: number; crisp: number }[] = [
 ]
 const scale = [0, 2, 4, 7, 9, 12, 14, 16]
 // Slice sound: pitched pop + noise tuned to the fruit. Chain walks up a pentatonic scale.
-export function splash(type: number, chain: number) {
+export function splash(type: number, chain: number, calm = false) {
   if (!sound.value) return
   const e = engine()
   if (!e || busy()) return
+  if (calm) {
+    marimba(330 + Math.min(chain, 4) * 25, 0.18, 0.05)
+    return
+  }
+  if (chain === 3 || chain === 5 || chain === 8 || chain === 10) {
+    musicLayer = chain
+    layerUntil = e.ctx.currentTime + 1.8
+    chime(chain >= 8 ? 1318.5 : 784, 0.23, 0.045, 0.04)
+  }
   const p = timbre[type] ?? timbre[0],
     step = scale[Math.min(Math.max(chain, 1), 8) - 1],
     k = 2 ** (step / 12)
-  tone(e, { f: p.body * k * 0.9, to: p.body * k * 2.6, dur: 0.12, gain: 0.13, type: p.crisp > 0.6 ? 'triangle' : 'sine' })
+  tone(e, {
+    f: p.body * k * 0.9,
+    to: p.body * k * 2.6,
+    dur: 0.12,
+    gain: 0.13,
+    type: p.crisp > 0.6 ? 'triangle' : 'sine',
+  })
   hiss(e, { f: p.air, to: p.air * 0.5, q: 0.9, dur: 0.1 + 0.12 * p.wet, gain: 0.22 })
   if (p.wet > 0.5) hiss(e, { f: 500, q: 0.6, dur: 0.2, gain: 0.12 * p.wet, at: 0.03 }) // juice drops
   if (p.crisp > 0.5) hiss(e, { f: 5200, q: 3, dur: 0.035, gain: 0.2 * p.crisp, type: 'highpass' })
@@ -249,7 +278,8 @@ export function swish(speed: number) {
   if (now - lastSwish < 140) return
   lastSwish = now
   const e = engine()
-  if (e && !busy()) hiss(e, { f: 900 + speed * 1600, to: 400, q: 2, dur: 0.14, gain: 0.025 + speed * 0.05 })
+  if (e && !busy())
+    hiss(e, { f: 900 + speed * 1600, to: 400, q: 2, dur: 0.14, gain: 0.025 + speed * 0.05 })
 }
 // Fruit fell and was missed: soft, non-scary thud.
 let lastMiss = 0
@@ -268,12 +298,16 @@ export function power(kind: Power) {
   if (!sound.value) return
   const e = engine()
   if (!e) return
-  if (kind === 'double') [523, 659, 784, 1047].forEach((f, i) => tone(e, { f, dur: 0.14, gain: 0.09, type: 'triangle', at: i * 0.055 }))
+  if (kind === 'double')
+    [523, 659, 784, 1047].forEach((f, i) =>
+      tone(e, { f, dur: 0.14, gain: 0.09, type: 'triangle', at: i * 0.055 }),
+    )
   else if (kind === 'freeze') {
     hiss(e, { f: 7000, q: 6, dur: 0.4, gain: 0.12, type: 'highpass' })
     ;[2093, 2637, 3136].forEach((f, i) => tone(e, { f, dur: 0.3, gain: 0.05, at: i * 0.06 }))
   } else if (kind === 'rain')
-    for (let i = 0; i < 6; i++) hiss(e, { f: 1500 + Math.random() * 2000, q: 4, dur: 0.06, gain: 0.1, at: i * 0.05 })
+    for (let i = 0; i < 6; i++)
+      hiss(e, { f: 1500 + Math.random() * 2000, q: 4, dur: 0.06, gain: 0.1, at: i * 0.05 })
   else if (kind === 'time') {
     tone(e, { f: 784, dur: 0.6, gain: 0.1 })
     tone(e, { f: 1568, dur: 0.5, gain: 0.04 })
@@ -304,6 +338,8 @@ export function cloud() {
 
 // Background music: warm kalimba & marimba pentatonic groove.
 let musicTimer: number | undefined
+let musicLayer = 0,
+  layerUntil = 0
 let musicStep = 0
 let musicNext = 0
 const bass = [0, 0, 7, 5],
@@ -329,12 +365,15 @@ export function startMusic() {
         tone(c, { f: root * 0.5, dur: 0.55, gain: 0.085, type: 'sine', at }, c.music)
         tone(c, { f: root * 0.75, dur: 0.45, gain: 0.04, type: 'sine', at }, c.music)
       }
+      if (musicNext < layerUntil && s % (musicLayer >= 8 ? 1 : 2) === 0)
+        marimba(root * 2 ** (lead[s] / 12), 0.2, 0.03, at, true)
       musicNext += 0.28
       musicStep++
     }
   }, 120)
 }
 export function stopMusic() {
+  layerUntil = 0
   clearInterval(musicTimer)
   musicTimer = undefined
 }
@@ -351,6 +390,7 @@ export function toggleVoice() {
   voice.value = !voice.value
   localStorage.voice = voice.value ? 'on' : 'off'
   ticket++
+  cancelPrompt()
   narration?.stop()
   if (voice.value) speak('great')
 }
@@ -378,6 +418,7 @@ export function speak(name: string) {
   if (!sound.value || !voice.value) return
   const e = engine()
   if (!e) return
+  cancelPrompt()
   const id = ++ticket
   void clip(e.ctx, name)
     .then((buffer) => {
@@ -391,7 +432,29 @@ export function speak(name: string) {
     })
     .catch(() => {})
 }
+let promptActive = false
+function cancelPrompt() {
+  if (promptActive) window.speechSynthesis?.cancel()
+  promptActive = false
+}
+// Only use an installed Mandarin voice. All instructions also appear on screen.
+export function promptVoice(text: string) {
+  if (!voice.value || !sound.value || !volumes.voice || !window.speechSynthesis) return
+  const synth = window.speechSynthesis
+  const local = synth.getVoices().find((v) => v.localService && /^zh[-_]CN/i.test(v.lang))
+  if (!local) return
+  cancelPrompt()
+  ticket++
+  narration?.stop()
+  const cue = new SpeechSynthesisUtterance(text)
+  cue.voice = local
+  cue.volume = volumes.voice
+  cue.rate = 1.08
+  promptActive = true
+  synth.speak(cue)
+}
 export function silence() {
+  cancelPrompt()
   ticket++
   stopMusic()
   for (const node of sources) node.stop()

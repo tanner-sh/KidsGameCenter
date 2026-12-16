@@ -52,12 +52,21 @@ export function launchBatch(o: LaunchOptions): Body[] {
   return out
 }
 // Seconds until the next batch.
-export function launchGap(o: { rain: boolean; easy: boolean; elapsed: number; wave: Wave; scale: number }) {
+export function launchGap(o: {
+  rain: boolean
+  easy: boolean
+  elapsed: number
+  wave: Wave
+  scale: number
+}) {
   if (o.rain) return 0.32 * o.scale
   if (o.easy) return 1.32 * o.scale
   return Math.max(0.5, o.wave.gap - Math.min(0.2, o.elapsed * 0.003)) * o.scale
 }
-export function batchSize(o: { cap: number; airborne: number; easy: boolean; level: number; wave: Wave; rush: boolean }, rand = Math.random) {
+export function batchSize(
+  o: { cap: number; airborne: number; easy: boolean; level: number; wave: Wave; rush: boolean },
+  rand = Math.random,
+) {
   return Math.max(
     0,
     Math.min(
@@ -74,7 +83,11 @@ export function compact<T>(arr: T[], keep: (x: T) => boolean) {
   arr.length = n
 }
 // Advance bodies in place. Returns how many whole fruit fell out of the bottom unsliced.
-export function step(bodies: Body[], dt: number, o: { gravity: number; frozen: boolean; idle: boolean; now: number }) {
+export function step(
+  bodies: Body[],
+  dt: number,
+  o: { gravity: number; frozen: boolean; idle: boolean; now: number },
+) {
   let missed = 0
   for (const b of bodies) {
     const k = dt * (o.frozen && !b.side ? 0.48 : 1)
@@ -93,13 +106,13 @@ export function step(bodies: Body[], dt: number, o: { gravity: number; frozen: b
 }
 // Split a body along the swipe direction (dx, dy of length len).
 // A faster swipe throws both halves further along the blade and spins them harder.
-export function slice(o: Body, dx: number, dy: number, len: number): Body[] {
-  const push = Math.min(len, 80) * 1.6
+export function slice(o: Body, dx: number, dy: number, len: number, speed = len / 24): Body[] {
+  const push = Math.min(speed * 24, 80) * 1.6
   return [-1, 1].map((side) => ({
     ...o,
     side,
     angle: Math.atan2(dy, dx),
-    omega: side * (1.9 + Math.min(len, 80) / 40),
+    omega: side * (1.9 + Math.min(speed * 24, 80) / 40),
     vx: o.vx * 0.35 + ((side * dy) / len) * 176 + (dx / len) * push,
     vy: o.vy * 0.2 - 130 - ((side * dx) / len) * 176 + (dy / len) * push,
   }))

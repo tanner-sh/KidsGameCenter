@@ -6,7 +6,7 @@
   "bg": "#86e3ed",
   "hint": "划过西瓜，试试连切",
   "order": 0,
-  "version": "3.0.0",
+  "version": "4.0.0",
   "engine": "three",
   "age": 3,
   "orientation": "any",
@@ -23,7 +23,15 @@
     "freebest": "max",
     "airbest": "max",
     "melonbest": "max",
-    "totalbest": "max"
+    "totalbest": "max",
+    "mixedbest": "max",
+    "mixedtimebest": "max",
+    "juicerun": "json",
+    "trainingrun": "json",
+    "duorun": "json",
+    "juicebest": "max",
+    "trainingbest": "max",
+    "duobest": "max"
   },
   "performance": {
     "targetFPS": 60,

@@ -37,7 +37,32 @@ try {
   await page.getByText('离线游玩').waitFor()
   await click('进入霓虹球道')
   await page.getByText('挑选能量球皮肤').waitFor()
+  await click('星星球瓶')
+  await page.locator('.setup-foot .launch-btn').click()
+  await page.getByText(/击倒金色星星瓶/).waitFor()
   await click('回到大厅')
+  await click('进入太空站')
+  await page.getByRole('button', { name: /双人星际接力/ }).click()
+  await page.locator('.setup-shell>.launch-btn').click()
+  await page.locator('.space-board').waitFor()
+  await click('回到大厅')
+  await click('水果训练营')
+  await click('触屏切切')
+  await page.waitForSelector('.game-host[data-load-ms]')
+  const r = await page.locator('.effect').boundingBox()
+  for (let i = 0; i < 12 && !(await page.locator('.bunny').count()); i++) {
+    await page.mouse.move(10, r.y + r.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(r.width - 10, r.y + r.height / 2)
+    await page.mouse.up()
+    await page.waitForTimeout(225)
+  }
+  await page.getByText(/学会连切/).waitFor()
+  assert.equal(
+    await page.evaluate((id) => JSON.parse(localStorage['rounds:' + id]).pending.length, id),
+    1,
+  )
+  await click('回大厅')
 
   // 离线冷启动仍执行休息和每日额度，两个月的离线用量分批补传。
   await page.addInitScript(() => {
@@ -88,6 +113,7 @@ try {
     start: new Date(Date.now() - 61 * 86400000).toISOString().slice(0, 10),
     end: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
   })
+  assert.equal(dashboard.rounds.find((r) => r.game === 'fruit' && r.mode === '水果训练营')?.games, 1)
   assert.equal(dashboard.usage.filter((r) => r.game === 'bowling').length, 60)
   await policy(0)
   await page.waitForFunction(() => !localStorage['forest-offline'])

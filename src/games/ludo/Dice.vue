@@ -63,7 +63,16 @@ const dots = computed(() => PIPS[props.value] || PIPS[6])
           <stop offset="100%" stop-color="#e5ecff" />
         </linearGradient>
       </defs>
-      <rect x="6" y="6" width="88" height="88" rx="22" fill="url(#diceFace)" stroke="#cbd7ff" stroke-width="4" />
+      <rect
+        x="6"
+        y="6"
+        width="88"
+        height="88"
+        rx="22"
+        fill="url(#diceFace)"
+        stroke="#cbd7ff"
+        stroke-width="4"
+      />
       <circle
         v-for="([x, y], i) in dots"
         :key="i"
@@ -89,7 +98,9 @@ const dots = computed(() => PIPS[props.value] || PIPS[6])
   touch-action: manipulation;
   display: grid;
   place-items: center;
-  transition: transform 0.16s ease, opacity 0.2s ease;
+  transition:
+    transform 0.16s ease,
+    opacity 0.2s ease;
 }
 .space-dice:disabled {
   cursor: default;
@@ -157,6 +168,17 @@ const dots = computed(() => PIPS[props.value] || PIPS[6])
   }
   75% {
     transform: translateY(-6px) rotate(7deg);
+  }
+}
+.space-dice:not(.rolling) .cube {
+  animation: land 0.32s ease-out;
+}
+@keyframes land {
+  35% {
+    transform: translateY(4px) scale(1.08, 0.92);
+  }
+  65% {
+    transform: translateY(-5px);
   }
 }
 </style>
