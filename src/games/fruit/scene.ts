@@ -14,6 +14,9 @@ export const skins = [
   '#ba75ff',
   '#ff7092',
   '#4ed6bb',
+  '#7b3fb8',
+  '#ffe83a',
+  '#59606e',
 ]
 export const flesh = [
   '#ff3453',
@@ -29,6 +32,9 @@ export const flesh = [
   '#e3acff',
   '#ffbace',
   '#76ffe9',
+  '#d9b3ff',
+  '#fff7a8',
+  '#9aa2b3',
 ]
 export const powers = ['双倍', '冰冻', '果雨', '加分', '加时']
 export type Sprite = {
@@ -115,7 +121,30 @@ function paint(i: number, cut: boolean) {
     g.addColorStop(1, '#d41442')
     c.fillStyle = g
     c.fillRect(0, 0, 512, 256)
-  } else if (i >= 8) {
+  } else if (i === 13) {
+    for (let j = 0; j < 90; j++) oval(Math.random() * 512, Math.random() * 256, 9, 9, '#9660d6aa')
+    for (let j = 0; j < 40; j++) oval(Math.random() * 512, Math.random() * 256, 3, 3, '#ffffff55')
+  } else if (i === 14) {
+    for (let j = 0; j < 900; j++) oval(Math.random() * 512, Math.random() * 256, 1.6, 1.6, '#e0c21866')
+  } else if (i === 15) {
+    for (let x = 64; x < 512; x += 128) {
+      oval(x - 26, 112, 11, 13, 'white')
+      oval(x + 26, 112, 11, 13, 'white')
+      oval(x - 24, 114, 5, 6, '#222')
+      oval(x + 24, 114, 5, 6, '#222')
+      c.strokeStyle = '#222'
+      c.lineWidth = 6
+      c.beginPath()
+      c.moveTo(x - 42, 88)
+      c.lineTo(x - 12, 100)
+      c.moveTo(x + 42, 88)
+      c.lineTo(x + 12, 100)
+      c.stroke()
+      c.beginPath()
+      c.arc(x, 172, 16, Math.PI * 1.1, Math.PI * 1.9)
+      c.stroke()
+    }
+  } else if (i >= 8 && i <= 12) {
     c.font = 'bold 74px sans-serif'
     c.fillStyle = 'white'
     for (let x = 0; x < 512; x += 128) c.fillText(['×2', '❄', '✦', '★', '+5'][i - 8], x, 155)
@@ -143,9 +172,9 @@ export function scene(canvas: HTMLCanvasElement) {
     lost = true
   })
   canvas.addEventListener('webglcontextrestored', () => (lost = false))
-  const sphere = new T.SphereGeometry(1, 36, 24),
-    half = new T.SphereGeometry(1, 36, 12, 0, Math.PI * 2, 0, Math.PI / 2),
-    disc = new T.CircleGeometry(1, 40)
+  const sphere = new T.SphereGeometry(1, 24, 16),
+    half = new T.SphereGeometry(1, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+    disc = new T.CircleGeometry(1, 28)
   const leaf = new T.MeshPhongMaterial({ color: 0x56b529 }),
     stem = new T.MeshPhongMaterial({ color: 0x864221 })
   const textures = new Map<string, T.CanvasTexture>(),
@@ -191,6 +220,8 @@ export function scene(canvas: HTMLCanvasElement) {
     }
     if (i === 4) group.scale.y = 1.13
     if (i === 5) group.scale.x = 0.9
+    if (i === 14) group.scale.x = 1.18
+    if (i === 15) group.scale.set(1.1, 0.95, 1)
     return group
   }
   const cache = new Map<string, T.Group>()

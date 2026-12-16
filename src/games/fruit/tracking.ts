@@ -8,12 +8,13 @@ export function hits(a: Point, b: Point, o: Point, r: number) {
   const f = clamp(((o.x - a.x) * dx + (o.y - a.y) * dy) / (dx * dx + dy * dy || 1))
   return Math.hypot(o.x - a.x - dx * f, o.y - a.y - dy * f) <= r
 }
+const LEAD = 0.035
 export function tracker() {
   let previous: Track[] = [],
     serial = 0
   return (hands: Point[][], t: number) => {
     const points = hands.map((h) => {
-      const extended = [8, 12, 16, 20].filter((i) => dist(h[i], h[0]) > dist(h[i - 2], h[0]) * 1.12)
+      const extended = [8, 12, 16, 20].filter((i) => dist(h[i], h[0]) > dist(h[i - 2], h[0]) * 1.07)
       const p = extended.length === 1 && extended[0] === 8 ? h[8] : h[9]
       return {
         x: clamp(0.5 + (0.5 - p.x) * 1.55),
@@ -57,6 +58,7 @@ export function tracker() {
         moving: (dist(p, old) * k) / dt > 0.21,
       }
     })
-    return previous.filter((p) => p.open)
+    // Look ahead a few ms to offset camera + inference latency.
+    return previous.filter((p) => p.open).map((p) => ({ ...p, x: clamp(p.x + p.vx * LEAD), y: clamp(p.y + p.vy * LEAD) }))
   }
 }
