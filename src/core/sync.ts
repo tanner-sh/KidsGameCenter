@@ -1,3 +1,4 @@
+import { grantFor, validGrant } from '../../shared/offline.mjs'
 import { ref } from 'vue'
 import { get, set } from 'idb-keyval'
 import { request, live } from '../client'
@@ -29,12 +30,20 @@ const cacheKey = () => 'forest:' + device + ':' + profile.id
 type Slot = { slot: string; rev: number; value: string | null }
 let versions: Record<string, number> = {},
   baseline: Record<string, string | null> = {}
+export const grantedDays = ref(0)
+function updateGrant(data: any) {
+  const grant = grantFor(data)
+  grantedDays.value = grant?.days ?? 0
+  if (grant) localStorage['forest-offline'] = JSON.stringify(grant)
+  else localStorage.removeItem('forest-offline')
+}
+
 async function receive(data: any, sent: Slot[]) {
   mode.value = data.mode
   choices.value = data.choices || []
   if (data.state !== 'ready') {
     state.value = data.state
-    localStorage.removeItem('forest-offline')
+    updateGrant(data)
     return
   }
   const changed = profile.id !== data.profile.id || device !== data.device
@@ -116,13 +125,7 @@ async function receive(data: any, sent: Slot[]) {
     await set('base:' + profile.id, baseline)
   }
   state.value = 'ready'
-  if (data.offline)
-    localStorage['forest-offline'] = JSON.stringify({
-      device,
-      id: profile.id,
-      until: Date.now() + 86400000,
-    })
-  else localStorage.removeItem('forest-offline')
+  updateGrant(data)
   save()
   if (!connect)
     connect = live(false, () => {
@@ -146,12 +149,6 @@ export async function sync(op = 'play', extra: Record<string, unknown> = {}): Pr
   try {
     const ready = state.value === 'ready' && op === 'play'
     if (ready) {
-      for (const date of Object.keys(profile.usage)) {
-        if (new Date(date.replaceAll('-', '/')).getTime() < Date.now() - 35 * 86400000) {
-          delete profile.usage[date]
-          delete profile.plays[date]
-        }
-      }
       let bytes = 0
       for (const [slot, changeId] of [...pending]) {
         if (sent.length >= 20) break
@@ -177,7 +174,7 @@ export async function sync(op = 'play', extra: Record<string, unknown> = {}): Pr
         sent.push(change)
       }
     }
-    const delta = ready ? usageDelta() : {}
+    const delta = ready ? usageDelta() : undefined
     const data = await request(op, {
       ...extra,
       ...(ready
@@ -195,6 +192,14 @@ export async function sync(op = 'play', extra: Record<string, unknown> = {}): Pr
       return
     }
     offline.value = false
+    if (delta && data.state === 'ready' && data.profile.id === profile.id && data.device === device) {
+      for (const date of Object.keys(delta.usage)) {
+        if (dateMs(date) < Date.now() - 35 * 86400000) {
+          delete profile.usage[date]
+          delete profile.plays[date]
+        }
+      }
+    }
     await receive(data, sent)
   } catch (e: any) {
     if (e.status && op === 'play' && sent.length) {
@@ -203,8 +208,7 @@ export async function sync(op = 'play', extra: Record<string, unknown> = {}): Pr
           id: profile.id,
           revs: versions,
           game: playing.value,
-          usage: profile.usage,
-          plays: profile.plays,
+          ...usageDelta(),
         })
         await receive(data, [])
       } catch {
@@ -217,7 +221,7 @@ export async function sync(op = 'play', extra: Record<string, unknown> = {}): Pr
     } else {
       offline.value = true
       const grant = JSON.parse(localStorage['forest-offline'] || 'null')
-      if (grant && grant.until > Date.now() && localStorage['forest:' + grant.device + ':' + grant.id]) {
+      if (validGrant(grant) && localStorage['forest:' + grant.device + ':' + grant.id]) {
         if (state.value !== 'ready') {
           confirmed.clear()
           scan()
@@ -229,6 +233,7 @@ export async function sync(op = 'play', extra: Record<string, unknown> = {}): Pr
           )
           versions = JSON.parse(localStorage['rev:' + profile.id] || '{}')
           baseline = (await get('base:' + profile.id)) || {}
+          grantedDays.value = grant.days ?? 1
           mode.value = 'single'
           state.value = 'ready'
         }
@@ -244,10 +249,18 @@ export async function sync(op = 'play', extra: Record<string, unknown> = {}): Pr
 }
 
 const confirmed = new Map<string, string>()
+function dateMs(date: string) {
+  const [year, month, day] = date.split('-').map(Number)
+  return Date.UTC(year, month - 1, day) - 8 * 3600000
+}
 function usageDelta() {
   const usage: ChildUsage = {},
     plays: ChildUsage = {}
-  for (const [date, row] of Object.entries(profile.usage)) {
+  // 服务端单次最多接受 40 天，优先同步当天和最近的记录。
+  const dates = Object.keys(profile.usage).sort((a, b) => dateMs(b) - dateMs(a))
+  for (const date of dates) {
+    const row = profile.usage[date]
+    if (Object.keys(usage).length >= 40) break
     for (const [id, seconds] of Object.entries(row)) {
       const count = profile.plays[date]?.[id] || 0
       if (confirmed.get(date + ':' + id) === seconds + ':' + count) continue
@@ -268,8 +281,12 @@ export async function refreshControl() {
     if (seq !== sequence || id !== profile.id) return
     if (data.state !== 'ready') {
       state.value = data.state
-      localStorage.removeItem('forest-offline')
-    } else if (data.profile.id === id) Object.assign(profile, data.profile)
+      updateGrant(data)
+    } else if (data.profile.id === id) {
+      Object.assign(profile, data.profile)
+      updateGrant(data)
+      save()
+    }
   } catch {
     /* The normal sync path handles offline grants. */
   } finally {

@@ -25,7 +25,7 @@ import OrchardMenu from './OrchardMenu.vue'
 
 import { silence, sound, note, speak, voice, toggleVoice } from './sdk/audio'
 import { compatible, games, byId, type Game } from './core/registry'
-import { sync, save, resetRound } from './core/sync'
+import { sync, save, resetRound, grantedDays } from './core/sync'
 import {
   profile as p,
   day,
@@ -43,7 +43,7 @@ import {
   message,
 } from './core/profile'
 import { request, enterParent } from './client'
-import { update, upgrade, refreshApp, ready, downloaded } from './offline'
+import { update, upgrade, refreshApp, ready, downloaded, autoDownload, packLabel, prefetch } from './offline'
 const rewards = ref(false)
 async function switchPlayer() {
   await sync()
@@ -75,6 +75,22 @@ const bowling = byId.get('bowling')
 const available = computed(() => allowed(fruit.id))
 const ludoAvailable = computed(() => !!ludo && allowed(ludo.id))
 const bowlingAvailable = computed(() => !!bowling && allowed(bowling.id))
+// 档案在每次同步时都会刷新，只在允许下载的游戏集合变化时启动任务。
+watch(
+  () => ready.value && grantedDays.value && autoDownload.value && !offline.value
+    ? games.filter((g) => g.offline && allowed(g.id)).map((g) => g.id).join(',')
+    : '',
+  (ids, _, cleanup) => {
+    if (!ids) return
+    const abort = new AbortController()
+    const timer = setTimeout(() => void prefetch(ids.split(','), abort.signal), 500)
+    cleanup(() => {
+      clearTimeout(timer)
+      abort.abort()
+    })
+  },
+  { immediate: true },
+)
 import { provide } from 'vue'
 import { optionsKey } from './games/fruit/options'
 provide(optionsKey, { gesture, timed, home })
@@ -265,6 +281,7 @@ onMounted(() => {
               <span class="card-emoji" aria-hidden="true">🍉</span>
               <div>
                 <h2>水果风暴</h2>
+                <small class="pack-state" :class="{ cached: downloaded.includes(fruit.id) }">{{ packLabel(fruit.id) }}</small>
                 <p class="card-sub">
                   {{ timed ? '最后 10 秒，水果加倍！' : '慢慢玩，漏掉水果也没关系' }}
                 </p>
@@ -285,6 +302,7 @@ onMounted(() => {
               <span class="card-emoji" aria-hidden="true">🚀</span>
               <div>
                 <h2>太空飞行棋</h2>
+                <small class="pack-state" :class="{ cached: downloaded.includes(ludo.id) }">{{ packLabel(ludo.id) }}</small>
                 <p class="card-sub">太空奇遇 · 虫洞飞跃 · 亲子合作</p>
               </div>
             </div>
@@ -304,6 +322,7 @@ onMounted(() => {
               <span class="card-emoji" aria-hidden="true">🎳</span>
               <div>
                 <h2>星际保龄球</h2>
+                <small class="pack-state" :class="{ cached: downloaded.includes(bowling.id) }">{{ packLabel(bowling.id) }}</small>
                 <p class="card-sub">霓虹 3D 球道 · 能量护栏 · 一划全中</p>
               </div>
             </div>
@@ -566,6 +585,25 @@ h1 span {
 }
 .card-bowling h2 {
   color: #38f5ff;
+}
+.pack-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.pack-state::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.5;
+}
+.pack-state.cached::before {
+  background: #19ba79;
+  opacity: 1;
 }
 .card-sub {
   margin: 4px 0 0;

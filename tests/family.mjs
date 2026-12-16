@@ -44,7 +44,7 @@ try {
   await c.getByPlaceholder('六位配对码').fill(short)
   await tap(c, '申请绑定')
   await tap(a, '审核设备')
-  await a.getByLabel(/允许离线/).check()
+  await a.getByLabel('离线时长').selectOption('1')
   await tap(a, '确认绑定')
   await c.waitForSelector('.tile')
   assert.equal(await c.locator('.tile').count(), games.length)

@@ -11,6 +11,7 @@
     "test:family": "node tests/family.mjs",
     "test:accounts": "node tests/accounts.mjs",
     "test:entry": "node tests/entry.mjs",
+    "test:offline": "node tests/offline.mjs",
     "test:runtime": "node tests/runtime.mjs",
     "test:ludo": "node tests/ludo.mjs",
     "test:bowling": "node tests/bowling.mjs",

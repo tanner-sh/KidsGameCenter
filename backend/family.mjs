@@ -1,3 +1,4 @@
+import { offlineDays, policies } from '../shared/offline.mjs'
 import { byId, slots, badges } from './catalog.mjs'
 import { save } from './saves.mjs'
 import { randomInt, randomUUID } from 'node:crypto'
@@ -170,7 +171,8 @@ export function player(op, b, c, push) {
     mode: d.mode,
     device: d.id,
     choices: d.mode === 'shared' ? rows : [],
-    offline: !!d.offline,
+    offline: !!offlineDays(d.mode, d.offline),
+    offlineDays: offlineDays(d.mode, d.offline),
   }
   if (d.mode === 'guest') {
     check(op !== 'buy', '访客无法兑换', 403)
@@ -284,7 +286,7 @@ export function manage(op, b, c, push) {
       devices: all(
         'SELECT id,name,mode,child,active,last,game,paused,offline,expires FROM devices WHERE expires>?',
         now,
-      ),
+      ).map((d) => ({ ...d, offlineDays: offlineDays(d.mode, d.offline), offline: !!d.offline })),
       requests: all(
         "SELECT code,name,expires FROM codes WHERE kind='pair' AND claim IS NOT NULL AND expires>?",
         now,
@@ -347,7 +349,8 @@ export function manage(op, b, c, push) {
       )
       const child = b.mode === 'shared' ? '' : b.child
       const expiry = now + (b.mode === 'guest' ? 3600000 : 31536000000)
-      const offline = +(!!b.offline && b.mode === 'single')
+      check(b.offlineDays === undefined || policies.some((p) => p.days === b.offlineDays), '离线时长无效')
+      const offline = offlineDays(b.mode, b.offlineDays, b.offline)
       if (op === 'approve') {
         const code = one(
           "SELECT * FROM codes WHERE code=? AND kind='pair' AND expires>? AND claim IS NOT NULL",

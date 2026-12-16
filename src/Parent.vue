@@ -6,7 +6,11 @@ import { request, dateKey, live } from './client'
 import { defaults, day, type Child } from './core/profile'
 import { games, slots, slotInfo } from './core/registry'
 import { slotValue } from './core/storage'
-import { ready, update, upgrade, downloadPack, removePack, downloaded, bytes } from './offline'
+import { policies } from '../shared/offline.mjs'
+import {
+  ready, update, upgrade, downloadPack, removePack, downloaded, bytes,
+  autoDownload, setAutoDownload, persistent, requestPersistence,
+} from './offline'
 import { limits } from './rules'
 import Animal from './Animal.vue'
 import ChildEditor from './ChildEditor.vue'
@@ -92,6 +96,13 @@ async function refresh() {
     })
     if (seq !== sequence) return
     dashboard.value = data
+    // 本机打开家长中心时，游戏端不会轮询，及时移除失效的授权。
+    const grant = JSON.parse(localStorage['forest-offline'] || 'null')
+    if (grant) {
+      const d = data.devices.find((item: any) => item.id === grant.device)
+      if (!d || d.paused || d.child !== grant.id || d.offlineDays !== (grant.days ?? 1))
+        localStorage.removeItem('forest-offline')
+    }
     localStorage.lastMode = 'parent'
     if (!connect)
       connect = live(true, () => {
@@ -154,6 +165,7 @@ function pass(register = false) {
 function mutate(op: string, b: any = {}, success = '已保存') {
   return perform(async () => {
     const result = await request(op, b)
+    if (op === 'leave') localStorage.removeItem('forest-offline')
     if (op === 'pair') {
       pairCode.value = result.code
       qr.value = await (
@@ -203,7 +215,7 @@ function openDevice(d: any) {
   binding.value = {
     mode: 'single',
     child: active.value[0]?.id,
-    offline: false,
+    offlineDays: 0,
     ...d,
     paused: !!d.paused,
   }
@@ -257,6 +269,7 @@ function clearFamily() {
     return
   void perform(async () => {
     await request('clear-family', { confirm: clearText.value, password: adminPassword.value })
+    localStorage.removeItem('forest-offline')
     location.reload()
   })
 }
@@ -528,10 +541,18 @@ onMounted(() => {
                 <option v-for="p in active" :key="p.id" :value="p.id">{{ p.name }}</option>
               </select></label
             >
-            <label v-if="binding.mode === 'single'"
-              >允许离线 24 小时<input type="checkbox" v-model="binding.offline"
-            /></label>
-            <p>离线时无法接收远程指令。请先在对应设备下载游戏。</p>
+            <template v-if="binding.mode === 'single'">
+              <label>离线时长
+                <select v-model="binding.offlineDays">
+                  <option v-for="p in policies" :key="p.days" :value="p.days">{{ p.label }}</option>
+                </select>
+              </label>
+              <p v-if="binding.offlineDays">
+                {{ binding.offlineDays === -1 ? '永久离线无需定期联网。' : '从设备最近一次成功同步起算。' }}
+                离线时仍执行本机时间规则，暂停、解绑和规则变更需等设备联网后生效。
+              </p>
+            </template>
+            <p v-else>仅专属设备支持离线游玩。</p>
             <button class="green" @click="mutate(binding.code ? 'approve' : 'device', binding)">
               确认绑定</button
             ><button @click="binding = null">取消</button>
@@ -562,6 +583,7 @@ onMounted(() => {
               <p>
                 {{ d.mode === 'shared' ? '共享' : d.mode === 'guest' ? '访客' : '专属' }} ·
                 {{ children.find((p) => p.id === d.active)?.name || '待选择' }} · {{ when(d.last) }}
+                <span v-if="d.mode === 'single'"> · {{ policies.find((p) => p.days === d.offlineDays)?.label }}</span>
               </p>
               <div class="row">
                 <button @click="mutate('pause-device', { id: d.id, paused: !d.paused })">
@@ -575,6 +597,12 @@ onMounted(() => {
           </template>
           <section class="box">
             <h3>本机离线游戏</h3>
+            <label>自动下载和更新
+              <input type="checkbox" :checked="autoDownload" @change="setAutoDownload(!autoDownload)" />
+            </label>
+            <p>已允许离线的专属设备进入大厅后，自动下载可玩的游戏。手动清除的游戏需再次点击下载。</p>
+            <p>{{ persistent === true ? '已获得持久存储权限' : '浏览器可能在空间不足时清理缓存' }}</p>
+            <button v-if="persistent === false" @click="requestPersistence">申请持久存储</button>
             <p>已校验 {{ downloaded.length }} 款 · {{ (bytes / 1048576).toFixed(2) }} MB</p>
             <details>
               <summary>逐款管理</summary>
