@@ -23,6 +23,8 @@ test('mirrored hands keep identity across reordering and reset when closed or lo
   assert.equal(track([hand(0.6)], 500)[0].moving, false)
 })
 import { make, step, slice, launchBatch, batchSize, launchGap, compact, FLOOR } from '../src/games/fruit/physics.ts'
+import { powerEffect, cutAchievements } from '../src/games/fruit/rules.ts'
+import { createCombo } from '../src/games/fruit/combo.ts'
 import { Kind, comboPoints, multiBonus, waveAt, isFruit } from '../src/games/fruit/kinds.ts'
 const seq = (...v) => { let i = 0; return () => v[i++ % v.length] }
 test('combo points follow the table and double power', () => {
@@ -86,4 +88,44 @@ test('compact filters in place', () => {
   const a = [1, 2, 3, 4]; const ref = a
   compact(a, (n) => n % 2 === 0)
   assert.equal(ref, a); assert.deepEqual(a, [2, 4])
+})
+import { createFx } from '../src/games/fruit/fx.ts'
+test('fx spawns juice on a cut and cleans everything up afterwards', () => {
+  const fx = createFx({ particles: () => 1, tier: () => 1, calm: false })
+  fx.cut({ x: 100, y: 100, r: 50, color: '#f00', dx: 30, dy: 0, len: 30, combo: 4 }, '4 连切 +60')
+  assert.ok(fx.stainsActive)
+  const ops = []
+  const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 1 }) : () => ops.push(k)), set: () => true })
+  fx.paint(ctx, { w: 900, r: 50, now: 0, strokes: [], skin: '双彩' })
+  assert.ok(ops.includes('stroke') && ops.includes('fillText'))
+  fx.update(1, 5)
+  fx.paintStains(ctx)
+  assert.equal(fx.stainsActive, false)
+  fx.cut({ x: 1, y: 1, r: 5, color: '#f00', dx: 1, dy: 0, len: 1, combo: 1 }, 'x')
+  fx.clear()
+  fx.paint(ctx, { w: 900, r: 50, now: 0, strokes: [], skin: '双彩' })
+})
+test('combo chains inside the window and resets after a gap', () => {
+  const c = createCombo()
+  assert.equal(c.hit(0), 1)
+  assert.equal(c.hit(0.5), 2)
+  assert.equal(c.hit(1.2), 1)
+  c.reset()
+  assert.equal(c.count, 0)
+})
+test('faster swipes throw halves further', () => {
+  const o = make(100, 100, 0, 50)
+  const slow = slice(o, 10, 0, 10)[0],
+    fast = slice(o, 80, 0, 80)[0]
+  assert.ok(fast.vx > slow.vx && Math.abs(fast.omega) > Math.abs(slow.omega))
+})
+test('power effects and achievements', () => {
+  assert.equal(powerEffect(Kind.Freeze, 10).freeze, 15)
+  assert.equal(powerEffect(Kind.Time, 0).time, 5)
+  assert.equal(powerEffect(0, 0), undefined)
+  const base = { combo: 1, cuts: 2, score: 10, melons: 0, total: 5, gesture: false, otherHand: false }
+  assert.deepEqual(cutAchievements(base), [])
+  assert.deepEqual(cutAchievements({ ...base, cuts: 1, gesture: true }), ['初次丰收', '隔空高手'])
+  assert.deepEqual(cutAchievements({ ...base, combo: 5, score: 200, total: 1000 }), ['水果高手', '闪电小手', '果园之王'])
+  assert.ok(cutAchievements({ ...base, combo: 2, gesture: true, otherHand: true }).includes('双手达人'))
 })

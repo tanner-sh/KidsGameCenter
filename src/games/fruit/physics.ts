@@ -92,13 +92,15 @@ export function step(bodies: Body[], dt: number, o: { gravity: number; frozen: b
   return missed
 }
 // Split a body along the swipe direction (dx, dy of length len).
+// A faster swipe throws both halves further along the blade and spins them harder.
 export function slice(o: Body, dx: number, dy: number, len: number): Body[] {
+  const push = Math.min(len, 80) * 1.6
   return [-1, 1].map((side) => ({
     ...o,
     side,
     angle: Math.atan2(dy, dx),
-    omega: side * 1.9,
-    vx: o.vx * 0.35 + ((side * dy) / len) * 176,
-    vy: o.vy * 0.2 - 130 - ((side * dx) / len) * 176,
+    omega: side * (1.9 + Math.min(len, 80) / 40),
+    vx: o.vx * 0.35 + ((side * dy) / len) * 176 + (dx / len) * push,
+    vy: o.vy * 0.2 - 130 - ((side * dx) / len) * 176 + (dy / len) * push,
   }))
 }

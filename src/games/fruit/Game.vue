@@ -14,13 +14,18 @@ import {
   startMusic,
   stopMusic,
   preload,
-  volumes,
-  setVolume,
 } from '../../sdk/audio'
 import { optionsKey } from './options'
 import { scene, flesh, powers } from './scene'
 import { hits, type Point } from './tracking'
 import { camera } from './camera'
+import { powerEffect, cutAchievements, MAX_TIME } from './rules'
+import Hud from './Hud.vue'
+import CameraPanel from './CameraPanel.vue'
+import ResultPanel from './ResultPanel.vue'
+import { STROKE_COLORS } from './trail'
+import { createCombo } from './combo'
+import { createFx, type Stroke } from './fx'
 import { Kind, comboPoints, multiBonus, waveAt, isCloud } from './kinds'
 import {
   type Body,
@@ -41,14 +46,13 @@ const field = ref<HTMLElement>(),
   stainCanvas = ref<HTMLCanvasElement>(),
   canvas = ref<HTMLCanvasElement>(),
   overlay = ref<HTMLCanvasElement>(),
-  video = ref<HTMLVideoElement>()
+  cam = ref<InstanceType<typeof CameraPanel>>()
 const state = ref<'ready' | 'playing' | 'done'>('ready'),
   score = ref(0),
   seconds = ref(60),
   peak = ref(0),
   count = ref(0)
 const cameraStatus = ref(''),
-  preview = ref(true),
   notice = ref(''),
   connected = ref(false),
   waveName = ref(''),
@@ -74,8 +78,6 @@ let w = 900,
   played = 0,
   remaining = 60,
   next = 0,
-  combo = 0,
-  last = -2,
   lastVoice = -10,
   double = 0,
   freeze = 0,
@@ -92,25 +94,15 @@ let lastHand = '',
   stopCamera: (() => void) | undefined,
   relayout = () => {}
 let bodies: Body[] = []
-type Stroke = { color: string; points: (Point & { t: number })[]; live: boolean }
+const streak = createCombo()
 const strokes = new Map<string, Stroke>()
-type Burst = Point & { age: number; color: string; text: string }
-let bursts: Burst[] = []
-type Stain = Point & { age: number; color: string; size: number; seed: number }
-let stains: Stain[] = [],
-  stainDirty = false
-const colors = ['#28cdff', '#ff7c27', '#ff53a0', '#ffd82a']
+const juice = createFx({ particles: () => game.loop.quality.particles, tier: () => game.loop.tier, calm })
+const buzz = (ms: number) => {
+  if (!calm && navigator.vibrate) navigator.vibrate(ms)
+}
+const colors = STROKE_COLORS
 const trailKey = 'fruitTrail:' + profile.id + ':' + props.level
 const skin = ref(localStorage[trailKey] || '双彩')
-const trails = () => [
-  '双彩',
-  '星光',
-  '清晰',
-  ...(total >= 5 ? ['彩虹'] : []),
-  ...(total >= 25 ? ['冰晶'] : []),
-  ...(total >= 50 ? ['火焰'] : []),
-  ...(total >= 100 ? ['樱花'] : []),
-]
 function choose(name: string) {
   skin.value = localStorage[trailKey] = name
 }
@@ -119,28 +111,23 @@ function toggleBig() {
   localStorage[bigKey] = big.value ? '1' : '0'
   relayout()
 }
-function vol(kind: 'sfx' | 'voice' | 'music', e: Event) {
-  setVolume(kind, +(e.target as HTMLInputElement).value)
-}
 function ready() {
   best.value = game.storage.read<number>(slot.value) || 0
   bodies = [2, 0, 1].map((type, i) => make(w / 2 + (i - 1) * r * 2.4, 295, type, r))
 }
 function reset() {
   state.value = 'ready'
-  now = next = combo = double = freeze = rain = played = hitstop = shake = lastSave = 0
+  now = next = double = freeze = rain = played = hitstop = shake = lastSave = 0
   score.value = peak.value = count.value = basket.value = 0
   seconds.value = remaining = 60
-  last = -2
+  streak.reset()
   lastVoice = -10
   lastHand = ''
   seen = 0
   dirty = lostHint = record.value = false
   waveName.value = ''
   strokes.clear()
-  bursts = []
-  stains = []
-  stainDirty = true
+  juice.clear()
   notice.value = ''
   ready()
   connect()
@@ -163,7 +150,7 @@ function connect() {
   if (!profile.camera) return touch('家长已关闭摄像头')
   cameraStatus.value = '正在打开摄像头…'
   stopCamera = camera(
-    video.value!,
+    cam.value!.video!,
     (points) => {
       if (!connected.value && state.value === 'ready') game.audio.speak('hands')
       connected.value = true
@@ -249,9 +236,11 @@ function advance(real: number) {
   }
   shake = Math.max(0, shake - real * 5)
   now += dt
-  power.value = [double > now ? '双倍积分' : '', freeze > now ? '冰冻' : '', rain > now ? '水果雨' : '']
-    .filter(Boolean)
-    .join(' · ')
+  if (double > now || freeze > now || rain > now)
+    power.value = [double > now ? '双倍积分' : '', freeze > now ? '冰冻' : '', rain > now ? '水果雨' : '']
+      .filter(Boolean)
+      .join(' · ')
+  else if (power.value) power.value = ''
   if (state.value === 'playing') {
     played += dt
     if (timed.value) {
@@ -284,31 +273,20 @@ function advance(real: number) {
     miss()
     if (easy) basket.value++
   }
-  for (const b of bursts) b.age += dt
-  compact(bursts, (b) => b.age < 0.67)
-  for (const s of stains) s.age += real
-  const before = stains.length
-  compact(stains, (s) => s.age < 4)
-  if (before) stainDirty = true
+  juice.update(dt, real)
   for (const [id, s] of strokes) {
     while (s.points.length > (s.live ? 1 : 0) && now - s.points[0].t > 0.19) s.points.shift()
     if (!s.points.length) strokes.delete(id)
   }
 }
 function cutPower(i: number) {
-  if (i === Kind.Double) {
-    double = now + 5
-    powerSound('double')
-  } else if (i === Kind.Freeze) {
-    freeze = now + 5
-    powerSound('freeze')
-  } else if (i === Kind.Rain) {
-    rain = now + 3
-    powerSound('rain')
-  } else if (i === Kind.Time) {
-    remaining = Math.min(90, remaining + 5)
-    powerSound('time')
-  } else if (i === Kind.Bonus) powerSound('bonus')
+  const e = powerEffect(i, now)
+  if (!e) return
+  if (e.double) double = e.double
+  if (e.freeze) freeze = e.freeze
+  if (e.rain) rain = e.rain
+  if (e.time) remaining = Math.min(MAX_TIME, remaining + e.time)
+  powerSound(e.sound)
 }
 function begin() {
   state.value = 'playing'
@@ -347,20 +325,19 @@ function move(id: string, p: Point, moving: boolean) {
     if (state.value === 'ready') begin()
     const i = o.type
     if (isCloud(i)) {
-      combo = 0
-      last = -2
+      streak.reset()
       if (timed.value) remaining = Math.max(1, remaining - 3)
       cloudSound()
       shake = calm ? 0 : 0.5
-      bursts.push({ x: o.x, y: o.y, age: 0, color: '#8f98ab', text: '乌云！-3 秒' })
+      juice.text(o.x, o.y - r, '乌云！-3 秒', '#8f98ab')
+      buzz(45)
       bodies.splice(k, 1)
       continue
     }
     cuts++
-    combo = now - last < 0.55 ? combo + 1 : 1
-    if (gesture.value && combo > 1 && lastHand !== id) game.achievements.emit('双手达人')
+    const combo = streak.hit(now)
+    const otherHand = lastHand !== id
     lastHand = id
-    last = now
     peak.value = Math.max(peak.value, combo)
     cutPower(i)
     const points = comboPoints(combo, i, now < double)
@@ -368,14 +345,16 @@ function move(id: string, p: Point, moving: boolean) {
     count.value++
     total++
     if (i === Kind.Melon) melons++
-    if (count.value === 1) {
-      game.achievements.emit('初次丰收')
-      if (gesture.value) game.achievements.emit('隔空高手')
-    }
-    if (score.value >= 200) game.achievements.emit('水果高手')
-    if (combo === 5) game.achievements.emit('闪电小手')
-    if (melons === 100) game.achievements.emit('西瓜达人')
-    if (total === 1000) game.achievements.emit('果园之王')
+    for (const name of cutAchievements({
+      combo,
+      cuts: count.value,
+      score: score.value,
+      melons,
+      total,
+      gesture: gesture.value,
+      otherHand,
+    }))
+      game.achievements.emit(name)
     dirty = true
     splash(i, combo)
     if (!calm) hitstop = Math.max(hitstop, combo >= 5 ? 0.06 : 0.035)
@@ -384,16 +363,11 @@ function move(id: string, p: Point, moving: boolean) {
       game.audio.speak(i === Kind.Double ? 'gold' : ['combo', 'again', 'great'][Math.floor(Math.random() * 3)])
       lastVoice = now
     }
-    bursts.push({
-      x: o.x,
-      y: o.y,
-      age: 0,
-      color: flesh[i],
-      text: (powers[i - 8] || (combo > 1 ? combo + ' 连切' : '')) + ' +' + points,
-    })
-    if (stains.length < [3, 6, 12][game.loop.tier])
-      stains.push({ x: o.x, y: o.y, age: 0, color: flesh[i], size: r * (0.9 + Math.random() * 0.5), seed: Math.random() * 9 })
-    stainDirty = true
+    juice.cut(
+      { x: o.x, y: o.y, r, color: flesh[i], dx, dy, len, combo },
+      (powers[i - 8] || (combo > 1 ? combo + ' 连切' : '')) + ' +' + points,
+    )
+    buzz(combo >= 5 ? 20 : 10)
     bodies.splice(k, 1)
     bodies.push(...slice(o, dx, dy, len))
   }
@@ -401,100 +375,13 @@ function move(id: string, p: Point, moving: boolean) {
   if (bonus) {
     score.value += bonus
     dirty = true
-    bursts.push({ x: p.x, y: Math.max(90, p.y - r), age: 0, color: '#ffd82a', text: '一刀' + cuts + '果 +' + bonus })
+    juice.text(p.x, Math.max(90, p.y - r), '一刀' + cuts + '果 +' + bonus, '#ffd82a', 1.25)
+    buzz(35)
     if (now - lastVoice > 3) {
       game.audio.speak('great')
       lastVoice = now
     }
   }
-}
-function effects(c: CanvasRenderingContext2D) {
-  c.lineCap = c.lineJoin = 'round'
-  c.textAlign = 'center'
-  for (const b of bursts) {
-    c.globalAlpha = 1 - b.age / 0.67
-    const n = Math.floor(40 * game.loop.quality.particles)
-    c.fillStyle = b.color
-    c.beginPath()
-    for (let j = 0; j < n; j++) {
-      const a = j * 2.4,
-        d = r * 0.65 + b.age * (76 + (j % 7) * 42),
-        rad = (3 + (j % 6)) * (1 - b.age),
-        px = b.x + Math.cos(a) * d,
-        py = b.y + Math.sin(a) * d + b.age * b.age * 220
-      c.moveTo(px + rad, py)
-      c.arc(px, py, rad, 0, Math.PI * 2)
-    }
-    c.fill()
-    c.font = 'bold ' + Math.min(33, r * 0.66) + 'px system-ui'
-    c.lineWidth = 6
-    c.strokeStyle = '#753124'
-    c.fillStyle = '#fffadd'
-    const x = Math.max(65, Math.min(w - 65, b.x)),
-      y = b.y - r - b.age * 92
-    c.strokeText(b.text, x, y)
-    c.fillText(b.text, x, y)
-  }
-  c.globalAlpha = 1
-  for (const s of strokes.values()) {
-    const color =
-      (
-        {
-          星光: '#ffd225',
-          冰晶: '#35ddff',
-          樱花: '#ff73cb',
-          火焰: '#ff5423',
-          清晰: '#0072b2',
-        } as Record<string, string>
-      )[skin.value] || s.color
-    // A wide translucent underlay replaces shadowBlur, which is very slow on low-end GPUs.
-    for (const [j, p] of s.points.entries()) {
-      if (!j) continue
-      const a = s.points[j - 1]
-      const width = 3 + (Math.min(17, Math.hypot(p.x - a.x, p.y - a.y) * 0.4) * j) / s.points.length
-      c.beginPath()
-      c.moveTo(a.x, a.y)
-      c.lineTo(p.x, p.y)
-      c.globalAlpha = 0.25
-      c.strokeStyle = color
-      c.lineWidth = width * 2.2
-      c.stroke()
-      c.globalAlpha = 1
-      c.strokeStyle = skin.value === '彩虹' ? 'hsl(' + ((now * 190 + j * 15) % 360) + ' 100% 60%)' : color
-      c.lineWidth = width
-      c.stroke()
-      c.strokeStyle = 'white'
-      c.lineWidth = width * 0.38
-      c.stroke()
-    }
-    const p = s.points.at(-1)
-    if (p && s.live) {
-      c.fillStyle = color
-      c.strokeStyle = 'white'
-      c.lineWidth = 3
-      c.beginPath()
-      c.arc(p.x, p.y, 10, 0, Math.PI * 2)
-      c.fill()
-      c.stroke()
-    }
-  }
-}
-// Juice stains live on a layer behind the fruit and fade out.
-function paintStains(c: CanvasRenderingContext2D) {
-  for (const s of stains) {
-    c.globalAlpha = 0.4 * (1 - s.age / 4)
-    c.fillStyle = s.color
-    c.beginPath()
-    c.ellipse(s.x, s.y, s.size, s.size * 0.8, s.seed, 0, Math.PI * 2)
-    for (let j = 0; j < 5; j++) {
-      const a = s.seed + j * 1.3,
-        d = s.size * (1 + (j % 3) * 0.35)
-      c.moveTo(s.x + Math.cos(a) * d + s.size * 0.18, s.y + Math.sin(a) * d)
-      c.arc(s.x + Math.cos(a) * d, s.y + Math.sin(a) * d, s.size * (0.12 + (j % 2) * 0.08), 0, Math.PI * 2)
-    }
-    c.fill()
-  }
-  c.globalAlpha = 1
 }
 onMounted(() => {
   const el = field.value!,
@@ -517,7 +404,7 @@ onMounted(() => {
       o.r = r
     }
     strokes.clear()
-    stainDirty = true
+    juice.dirty = true
     if (state.value === 'ready') ready()
   }
   relayout = resize
@@ -531,7 +418,11 @@ onMounted(() => {
     if (e.type === 'pointerdown') {
       strokes.delete(id)
       move(id, game.input.point(e, el, w, 600), false)
-    } else if (e.type === 'pointermove' || e.type === 'pointerup') move(id, game.input.point(e, el, w, 600), true)
+    } else if (e.type === 'pointermove') {
+      // Fast swipes arrive as one event per frame; coalesced events keep every sample so no fruit is skipped.
+      const events = e.getCoalescedEvents?.()
+      for (const s of events?.length ? events : [e]) move(id, game.input.point(s, el, w, 600), true)
+    } else if (e.type === 'pointerup') move(id, game.input.point(e, el, w, 600), true)
     if (e.type !== 'pointerdown' && e.type !== 'pointermove') {
       const s = strokes.get(id)
       if (s) s.live = false
@@ -550,18 +441,17 @@ onMounted(() => {
     if (fx.width !== width || fx.height !== h) {
       fx.width = sc.width = width
       fx.height = sc.height = h
-      stainDirty = true
+      juice.dirty = true
     }
-    if (stainDirty || stains.length) {
+    if (juice.stainsActive) {
       sctx.setTransform(width / w, 0, 0, h / 600, 0, 0)
       sctx.clearRect(0, 0, w, 600)
-      paintStains(sctx)
-      stainDirty = false
+      juice.paintStains(sctx)
     }
     c.setTransform(width / w, 0, 0, h / 600, 0, 0)
     c.clearRect(0, 0, w, 600)
     view.draw(bodies, w, 600, ratio, c)
-    effects(c)
+    juice.paint(c, { w, r, now, strokes: strokes.values(), skin: skin.value })
   })
   if (!props.paused) connect()
 })
@@ -569,59 +459,19 @@ onMounted(() => {
 <template>
   <div ref="field" class="orchard">
     <canvas ref="stainCanvas" class="stain" /><canvas ref="canvas" class="fruit" /><canvas ref="overlay" class="effect" />
-    <div class="hud">
-      <b>⭐ {{ score }} 分</b><b v-if="timed" :class="{ rush: seconds <= 10 }">{{ seconds }} 秒</b
-      ><button v-else-if="state === 'playing'" @click="finish">收获结算</button
-      ><b v-else>最高 {{ allTime }}</b>
-    </div>
-    <div class="guide" v-if="state === 'ready'">
-      <strong>{{
-        gesture ? (connected ? '挥手切开西瓜' : '正在准备手势识别…') : '划过西瓜，开始吧！'
-      }}</strong>
-      <small>{{
-        gesture ? '张开手掌挥动，握拳停下 · 画面仅在本机处理' : notice || '一笔切中多个，连切加分'
-      }}</small>
-    </div>
-    <div class="tutor" v-if="showHint && state === 'ready' && !gesture" aria-hidden="true"><i>👆</i></div>
-    <div class="opts" v-if="state === 'ready'">
-      <button :aria-pressed="big" @click="toggleBig">大水果：{{ big ? '开' : '关' }}</button>
-    </div>
-    <div class="power" v-else-if="state === 'playing'">
-      <small v-if="waveName">{{ waveName }}</small
-      >{{ power || notice }}
-    </div>
-    <div class="basket" v-if="easy && state === 'playing'" :key="basket" :class="{ wobble: basket }">🧺</div>
-    <div v-show="gesture && state !== 'done'" class="camera">
-      <video ref="video" muted autoplay playsinline v-show="preview" />
-      <button @click="preview = !preview">{{ cameraStatus }} · {{ preview ? '隐藏' : '预览' }}</button>
-      <button @click="touch()">切换触屏</button>
-    </div>
-    <div class="veil" v-if="state === 'done'">
-      <div class="panel mini">
-        <h2>{{ record ? '新纪录！' : '丰收啦！' }}</h2>
-        <strong>⭐ {{ score }} 分</strong>
-        <p>切开 {{ count }} 个 · 最高 {{ peak }} 连切</p>
-        <p>{{ gesture ? '隔空' : '触屏' }}纪录 {{ best }} 分</p>
-        <p>选择光轨 · 累计 {{ total }} 个</p>
-        <div class="skins">
-          <button v-for="s in trails()" :key="s" :aria-pressed="skin === s" @click="choose(s)">
-            {{ s }}
-          </button>
-        </div>
-        <small v-if="total < 100"
-          >再切 {{ [5, 25, 50, 100].find((n) => n > total)! - total }} 个解锁新光轨</small
-        >
-        <div class="vols">
-          <label>音效<input type="range" min="0" max="1" step="0.1" :value="volumes.sfx" @input="vol('sfx', $event)" /></label>
-          <label>语音<input type="range" min="0" max="1" step="0.1" :value="volumes.voice" @input="vol('voice', $event)" /></label>
-          <label>音乐<input type="range" min="0" max="1" step="0.1" :value="volumes.music" @input="vol('music', $event)" /></label>
-        </div>
-        <div class="actions">
-          <button class="secondary" @click="home">回首页</button
-          ><button class="primary" @click="reset">再玩一局</button>
-        </div>
-      </div>
-    </div>
+    <Hud
+      v-bind="{ state, score, seconds, timed, allTime, gesture, connected, notice, showHint, big, waveName, power, easy, basket }"
+      @finish="finish"
+      @toggle-big="toggleBig"
+    />
+    <CameraPanel ref="cam" :visible="gesture && state !== 'done'" :status="cameraStatus" @touch="touch()" />
+    <ResultPanel
+      v-if="state === 'done'"
+      v-bind="{ record, score, count, peak, gesture, best, total, skin }"
+      @choose="choose"
+      @home="home"
+      @again="reset"
+    />
   </div>
 </template>
 <style scoped>
@@ -647,178 +497,5 @@ canvas {
 }
 .effect {
   cursor: crosshair;
-}
-.hud,
-.guide,
-.power {
-  position: absolute;
-  pointer-events: none;
-}
-.hud {
-  top: 3%;
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  padding: 0 3%;
-  font-size: clamp(15px, 3.5vmin, 32px);
-}
-.hud b,
-.hud button,
-.guide,
-.camera button,
-.skins button {
-  background: #fffef1ef;
-  box-shadow: 0 4px #20604d26;
-  padding: 0.35em 0.9em;
-  border-radius: 24px;
-}
-.hud button {
-  pointer-events: auto;
-}
-.guide,
-.power {
-  left: 50%;
-  transform: translateX(-50%);
-  top: 69%;
-  text-align: center;
-  white-space: nowrap;
-}
-.power {
-  top: 12%;
-  color: #983573;
-}
-.guide {
-  font-size: clamp(17px, 3.7vmin, 32px);
-  color: #12644e;
-}
-small {
-  display: block;
-  font-size: 0.65em;
-}
-.camera {
-  position: absolute;
-  bottom: 2%;
-  right: 2%;
-  display: flex;
-  align-items: end;
-  gap: 6px;
-  font-size: clamp(12px, 2vmin, 18px);
-}
-video {
-  width: min(21vw, 19vh);
-  max-height: 16vh;
-  transform: scaleX(-1);
-  border-radius: 16px;
-  border: 3px solid white;
-  object-fit: cover;
-}
-.camera button {
-  min-height: 38px;
-}
-.tutor {
-  position: absolute;
-  top: 44%;
-  left: 0;
-  width: 100%;
-  pointer-events: none;
-}
-.tutor i {
-  position: absolute;
-  font-style: normal;
-  font-size: clamp(32px, 7vmin, 64px);
-  animation: swipe 1.8s ease-in-out infinite;
-}
-@keyframes swipe {
-  from {
-    left: 30%;
-    opacity: 0;
-  }
-  15% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 1;
-  }
-  to {
-    left: 66%;
-    opacity: 0;
-  }
-}
-.opts {
-  position: absolute;
-  left: 2%;
-  bottom: 2%;
-  font-size: clamp(12px, 2vmin, 18px);
-}
-.opts button {
-  background: #fffef1ef;
-  box-shadow: 0 4px #20604d26;
-  padding: 0.35em 0.9em;
-  min-height: 38px;
-  border-radius: 24px;
-}
-.opts [aria-pressed='true'] {
-  background: #207859;
-  color: white;
-}
-.basket {
-  position: absolute;
-  left: 50%;
-  bottom: 1%;
-  font-size: clamp(28px, 6vmin, 52px);
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-.basket.wobble {
-  animation: wobble 0.5s;
-}
-@keyframes wobble {
-  20% {
-    transform: translateX(-50%) rotate(-14deg);
-  }
-  50% {
-    transform: translateX(-50%) rotate(12deg);
-  }
-  80% {
-    transform: translateX(-50%) rotate(-6deg);
-  }
-}
-.vols {
-  display: flex;
-  gap: 10px;
-  justify-content: center;
-  flex-wrap: wrap;
-  font-size: 0.8em;
-}
-.vols input {
-  width: 70px;
-  vertical-align: middle;
-}
-.rush {
-  color: #c42a11;
-}
-.panel strong {
-  font-size: 2em;
-}
-.skins {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: center;
-}
-.skins [aria-pressed='true'] {
-  background: #207859;
-  color: white;
-}
-@media (max-height: 520px) {
-  .guide {
-    top: 65%;
-  }
-  .camera {
-    font-size: 11px;
-  }
-  video {
-    max-height: 13vh;
-  }
 }
 </style>
