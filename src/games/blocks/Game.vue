@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { useGame } from '../../sdk'
 import { ref, onMounted, onUnmounted } from 'vue'
 import * as T from 'three'
 import { Eraser, RotateCw } from '@lucide/vue'
-import { progressKey, colors, note } from '../../platform'
+import { colors } from '../../sdk'
+import { renderer3D } from '../../engines/three'
+const game = useGame()
+
 const el = ref<HTMLCanvasElement>(),
   ink = ref(colors[0]),
   fallback = ref(false)
@@ -11,9 +15,8 @@ const scene = new T.Scene(),
 const cube = new T.BoxGeometry(0.95, 0.95, 0.95),
   base = new T.BoxGeometry(0.97, 0.2, 0.97)
 const materials = ['#fff8da', ...colors].map((color) => new T.MeshStandardMaterial({ color }))
-const key = progressKey('blocks')
 const cells: string[][] =
-  JSON.parse(localStorage[key] || 'null') || Array.from({ length: 25 }, () => [] as string[])
+  game.storage.read<string[][]>() || Array.from({ length: 25 }, () => [] as string[])
 const stacks = ref(cells),
   ray = new T.Raycaster()
 let renderer: T.WebGLRenderer | undefined,
@@ -29,7 +32,12 @@ function render() {
   if (!renderer) return
   const w = el.value!.clientWidth,
     h = el.value!.clientHeight
-  renderer.setSize(w, h, false)
+  if (!w || !h) return
+  if (
+    el.value!.width !== Math.floor(w * renderer.getPixelRatio()) ||
+    el.value!.height !== Math.floor(h * renderer.getPixelRatio())
+  )
+    renderer.setSize(w, h, false)
   const s = 4.45 * Math.max(1, h / w)
   camera.left = (-s * w) / h
   camera.right = (s * w) / h
@@ -44,8 +52,8 @@ function change(id: number) {
   const stack = stacks.value[id]
   if (!ink.value) stack.pop()
   else if (stack.length < 4) stack.push(ink.value)
-  localStorage[key] = JSON.stringify(stacks.value)
-  note(380 + stack.length * 110)
+  void game.storage.save('progress', stacks.value)
+  game.audio.note(380 + stack.length * 110)
   if (fallback.value) return
   scene.remove(...scene.children.filter((b) => b.userData.id === id))
   add(id, 0)
@@ -63,12 +71,16 @@ function tap(e: PointerEvent) {
 }
 onMounted(() => {
   try {
-    renderer = new T.WebGLRenderer({ canvas: el.value!, alpha: true, antialias: true })
+    renderer = renderer3D(game, el.value!, () => {
+      observer?.disconnect()
+      fallback.value = true
+      renderer = undefined
+    })
   } catch {
     fallback.value = true
     return
   }
-  renderer.setPixelRatio(Math.min(2, devicePixelRatio))
+
   const sun = new T.DirectionalLight(0xfff8de, 2.3)
   sun.position.set(4, 8, -2)
   scene.add(sun, new T.HemisphereLight(0xffffff, 0xc2afff, 1.7))
@@ -85,8 +97,6 @@ onUnmounted(() => {
   cube.dispose()
   base.dispose()
   materials.forEach((m) => m.dispose())
-  renderer?.dispose()
-  renderer?.forceContextLoss()
 })
 </script>
 <template>

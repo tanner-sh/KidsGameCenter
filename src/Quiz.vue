@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useGame } from './sdk'
 import { ref } from 'vue'
 import { Circle, Star, Triangle, Square, Heart, Apple } from '@lucide/vue'
-import { colors, note, speak, type PlayProps } from './platform'
+import { colors, type PlayProps } from './sdk'
+const game = useGame()
+
 const props = defineProps<PlayProps & { count?: boolean }>()
 const icons = [Circle, Triangle, Star, Square, Heart],
   options = icons.slice(0, props.level === 1 ? 3 : 5)
@@ -10,16 +13,16 @@ const answer = ref(Math.floor(Math.random() * options.length)),
   wrong = ref(-1)
 function check(i: number) {
   if (won.value) return
-  if (props.count) speak(String(i + 1))
+  if (props.count) game.audio.speak(String(i + 1))
   if (answer.value !== i) {
     wrong.value = i
-    note(220)
+    game.audio.note(220)
     return
   }
-  note(880, 0.5)
+  game.audio.note(880, 0.5)
   won.value = true
   wrong.value = -1
-  setTimeout(() => {
+  game.clock.delay(() => {
     won.value = false
     answer.value = (i + 1 + Math.floor(Math.random() * (options.length - 1))) % options.length
   }, 1250)

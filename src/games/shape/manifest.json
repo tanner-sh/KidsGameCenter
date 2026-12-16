@@ -1,0 +1,24 @@
+{
+  "id": "shape",
+  "name": "形状配对",
+  "kind": "fox",
+  "category": "动动脑",
+  "bg": "#8ae0cc",
+  "hint": "找一找和上面一样的形状",
+  "order": 5,
+  "version": "2.0.0",
+  "engine": "vue",
+  "age": 3,
+  "orientation": "any",
+  "input": ["touch", "mouse"],
+  "difficulty": [1, 2],
+  "offline": true,
+  "multiplayer": false,
+  "achievements": [],
+  "schemaVersion": 1,
+  "slots": {},
+  "performance": {
+    "targetFPS": 60,
+    "fallbackFPS": 30
+  }
+}

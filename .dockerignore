@@ -6,3 +6,7 @@ data
 .git
 docs
 release
+
+# Local HTTPS deployment overrides
+/Caddyfile
+/compose.override.yaml

@@ -1,10 +1,13 @@
+import { gameFiles, packs } from './scripts/packs.ts'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
+  build: { manifest: true },
   server: { proxy: { '/api': { target: 'http://127.0.0.1:18084', ws: true } } },
   plugins: [
     vue(),
+    packs(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
@@ -24,19 +27,24 @@ export default defineConfig({
       },
       workbox: {
         clientsClaim: true,
-        globIgnores: ['**/Game-*.js', '**/Game-*.css'],
+        manifestTransforms: [
+          async (entries) => ({
+            manifest: entries.filter((entry) => !gameFiles.has(entry.url)),
+            warnings: [],
+          }),
+        ],
         runtimeCaching: [
           {
-            urlPattern: /\/assets\/Game-[^/]+\.(js|css)$/,
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/assets/'),
             handler: 'CacheFirst',
             options: {
-              cacheName: 'forest-games',
-              expiration: { maxEntries: 120 },
+              cacheName: 'forest-packs-v2',
+
               cacheableResponse: { statuses: [200] },
             },
           },
         ],
-        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        globPatterns: ['packs.json', '**/*.{js,css,html,png,svg,woff2,webp}'],
         navigateFallbackDenylist: [/^\/api/],
       },
     }),

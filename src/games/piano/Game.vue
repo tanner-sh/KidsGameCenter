@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { useGame } from '../../sdk'
 import { ref } from 'vue'
-import { colors, note } from '../../platform'
+import { colors } from '../../sdk'
 import Animal from '../../Animal.vue'
+const game = useGame()
+
 const n = ref(0)
 function key(i: number) {
   n.value++
-  note([262, 294, 330, 349, 392, 440, 494][i], 1.1)
+  game.audio.note([262, 294, 330, 349, 392, 440, 494][i], 1.1)
 }
 </script>
 <template>

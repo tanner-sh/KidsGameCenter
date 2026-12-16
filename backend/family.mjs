@@ -1,3 +1,5 @@
+import { byId, slots } from './catalog.mjs'
+import { save } from './saves.mjs'
 import { randomInt, randomUUID } from 'node:crypto'
 import { all, one, run, hash, token, password, matches, tx, today, snapshot, backups } from './store.mjs'
 import { check, throttle } from './auth.mjs'
@@ -52,7 +54,10 @@ function validate(p) {
   )
   check(
     [p.hidden, p.known].every((a) => a.every(game)) &&
-      Object.entries(p.options).every(([id, x]) => game(id) && num(x.minutes) && num(x.level, 2)),
+      Object.entries(p.options).every(
+        ([id, x]) =>
+          game(id) && num(x.minutes) && (x.level === 0 || byId.get(id)?.difficulty.includes(x.level)),
+      ),
     '游戏设置有误',
   )
   check(
@@ -89,64 +94,6 @@ function usage(id, device, days, plays = {}) {
       )
     }
   }
-}
-function save(id, s) {
-  check(
-    /^((?:fruit|bubble|mole)-[12]-best|(?:draw|puzzle|blocks|memory)-[12]|prefs|skills)$/.test(s.slot),
-  )
-  const prev = one('SELECT * FROM saves WHERE child=? AND slot=?', id, s.slot)
-  if ((prev?.rev || 0) !== s.rev) {
-    if (!prev?.value || !s.slot.endsWith('-best') || Number(s.value) <= Number(prev.value)) return
-    s.rev = prev.rev
-  }
-  if (s.value !== null) {
-    check(typeof s.value === 'string' && s.value.length <= 2000000)
-    const value = JSON.parse(s.value)
-    if (s.slot.endsWith('-best')) {
-      check(num(value, 100000))
-      if (Number(prev?.value) >= value) return
-      run(
-        'INSERT INTO events(child,time,kind,label,amount) VALUES(?,?,?,?,?)',
-        id,
-        Date.now(),
-        'score',
-        { fruit: '缤纷切水果', bubble: '戳泡泡', mole: '打地鼠' }[s.slot.split('-')[0]],
-        value,
-      )
-    } else if (s.slot === 'prefs')
-      check([value.favorites, value.recent].every((a) => Array.isArray(a) && a.every(game)))
-    else if (s.slot === 'skills')
-      check(
-        Array.isArray(value) &&
-          value.every((k) => ['拼图小能手', '记忆达人', '水果高手', '识字小苗'].includes(k)),
-      )
-    else if (s.slot.startsWith('blocks'))
-      check(
-        Array.isArray(value) &&
-          value.length === 25 &&
-          value.every(
-            (a) => Array.isArray(a) && a.length <= 100 && a.every((k) => typeof k === 'string'),
-          ),
-      )
-    else if (s.slot.startsWith('draw'))
-      check(
-        Array.isArray(value) &&
-          value.every(
-            (l) =>
-              typeof l.color === 'string' &&
-              Array.isArray(l.points) &&
-              l.points.length &&
-              l.points.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)),
-          ),
-      )
-    else if (s.slot.startsWith('puzzle'))
-      check(Array.isArray(value.pieces) && value.pieces.every((n) => num(n, 5)) && num(value.kind, 7))
-    else
-      check(
-        Array.isArray(value.deck) && Array.isArray(value.done) && value.done.every((n) => num(n, 20)),
-      )
-  }
-  run('INSERT OR REPLACE INTO saves VALUES(?,?,?,?,?)', id, s.slot, s.value, s.rev + 1, Date.now())
 }
 const stars = (id) =>
   one(
@@ -251,6 +198,7 @@ export function player(op, b, c, push) {
   const child = one('SELECT * FROM children WHERE id=? AND archived=0', id)
   if (!child || (op === 'list' && d.mode === 'shared'))
     return { ...base, state: d.mode === 'shared' ? 'select' : 'paused' }
+  if (op === 'control') return { ...base, state: 'ready', profile: profile(child) }
   if (op === 'buy') {
     throttle('purchase' + did, 20)
     const item = one('SELECT * FROM shop WHERE id=?', b.item)
@@ -262,7 +210,9 @@ export function player(op, b, c, push) {
   if (op === 'play' && b.id === id) {
     check(
       Object.keys(b.usage || {}).length <= 40 &&
-        Object.keys(b.usage || {}).every((k) => Object.keys(b.usage[k]).length <= 100) &&
+        Object.keys(b.usage || {}).every(
+          (k) => Object.keys(b.usage[k]).length <= Math.max(100, byId.size),
+        ) &&
         (b.saves || []).length <= 20,
     )
     tx(() => {
@@ -303,9 +253,10 @@ export function player(op, b, c, push) {
     stars: stars(id),
     badges: all("SELECT label FROM events WHERE child=? AND kind='badge'", id).map((r) => r.label),
     shop: all('SELECT * FROM shop'),
-    saves: all('SELECT * FROM saves WHERE child=?', id).filter(
-      (s) => b.id !== id || b.revs?.[s.slot] !== s.rev,
-    ),
+    // Do not materialize unchanged drawings on every heartbeat.
+    saves: all('SELECT slot,rev FROM saves WHERE child=?', id)
+      .filter((s) => b.id !== id || b.revs?.[s.slot] !== s.rev)
+      .map((s) => one('SELECT * FROM saves WHERE child=? AND slot=?', id, s.slot)),
   }
 }
 export function manage(op, b, c, push) {
@@ -469,8 +420,9 @@ export function manage(op, b, c, push) {
       run('DELETE FROM children WHERE id=?', id)
     } else if (op === 'reset') {
       check(row && game(b.game))
-      for (const level of [1, 2]) {
-        const slot = b.game + '-' + level + (['fruit', 'bubble', 'mole'].includes(b.game) ? '-best' : '')
+      check(byId.has(b.game))
+      for (const [slot, info] of slots) {
+        if (info.game.id !== b.game) continue
         const rev = one('SELECT rev FROM saves WHERE child=? AND slot=?', id, slot)?.rev || 0
         save(id, { slot, value: null, rev })
       }

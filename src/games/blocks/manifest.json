@@ -1,0 +1,26 @@
+{
+  "id": "blocks",
+  "name": "立体积木",
+  "kind": "fox",
+  "category": "小创作",
+  "bg": "#b6bfed",
+  "hint": "点方格搭积木吧",
+  "order": 11,
+  "version": "2.0.0",
+  "engine": "three",
+  "age": 3,
+  "orientation": "any",
+  "input": ["touch", "mouse"],
+  "difficulty": [1, 2],
+  "offline": true,
+  "multiplayer": false,
+  "achievements": [],
+  "schemaVersion": 1,
+  "slots": {
+    "progress": "blocks"
+  },
+  "performance": {
+    "targetFPS": 60,
+    "fallbackFPS": 30
+  }
+}

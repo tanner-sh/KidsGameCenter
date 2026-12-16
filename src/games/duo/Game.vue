@@ -1,17 +1,28 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useGame } from '../../sdk'
+import { ref, onMounted } from 'vue'
 import { Star } from '@lucide/vue'
 import Animal from '../../Animal.vue'
-import { note } from '../../platform'
+const game = useGame()
+
+const field = ref<HTMLElement>()
+onMounted(() =>
+  game.input.bind(field.value!, (e) => {
+    if (e.type === 'pointerdown') {
+      const button = (e.target as Element).closest<HTMLElement>('[data-side]')
+      if (button) pick(Number(button.dataset.side))
+    }
+  }),
+)
 const score = ref([0, 0])
 function pick(i: number) {
   if (score.value[i] === 10) return
   score.value[i]++
-  note(430 + 130 * i + score.value[i] * 35)
+  game.audio.note(430 + 130 * i + score.value[i] * 35)
 }
 </script>
 <template>
-  <div class="duo">
+  <div ref="field" class="duo">
     <div v-for="(n, i) of score" :key="i" class="side">
       <div class="actions"><Animal style="width: 72px" :kind="i ? 'fox' : 'frog'" />{{ n }} / 10</div>
       <button
@@ -21,7 +32,12 @@ function pick(i: number) {
           left: [50, 25, 68, 41, 72, 34, 48, 25, 68, 53][n] + '%',
           top: [53, 33, 67, 75, 44, 52, 34, 68, 63, 55][n] + '%',
         }"
-        @pointerdown="pick(i)"
+        :data-side="i"
+        @click="
+          (e) => {
+            if (e.detail === 0) pick(i)
+          }
+        "
         :aria-label="i ? '右边星星' : '左边星星'"
       >
         <Star />

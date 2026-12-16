@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -10,7 +10,10 @@ export async function fixture() {
     env: { ...process.env, DATA_DIR: dir, PORT: '0', HOST: '127.0.0.1' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
-  process.on('exit', () => server.kill())
+  process.once('exit', () => {
+    server.kill()
+    rmSync(dir, { recursive: true, force: true })
+  })
   const url = await new Promise((ok, fail) => {
     server.once('error', fail)
     server.once('exit', () => fail(Error('server exited')))

@@ -28,7 +28,6 @@ try {
     await page.setViewportSize({ width, height })
     await page.waitForSelector('.tile')
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
-    await page.screenshot({ path: '/tmp/forest-' + width + '.png' })
   }
   const label = (name) => page.getByLabel(name, { exact: true }).first()
   await label('声音').tap()

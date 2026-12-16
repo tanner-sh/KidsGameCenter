@@ -5,3 +5,7 @@ data
 .DS_Store
 !.env.example
 release
+
+# Local HTTPS deployment overrides
+/Caddyfile
+/compose.override.yaml

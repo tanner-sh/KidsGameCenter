@@ -26,7 +26,7 @@ async function api(req, res, path) {
     const b = JSON.parse(Buffer.concat(parts).toString())
     const c = context(req, res)
     const op = path.slice(5)
-    const result = ['play', 'claim', 'choose', 'leave', 'buy', 'list'].includes(op)
+    const result = ['control', 'play', 'claim', 'choose', 'leave', 'buy', 'list'].includes(op)
       ? player(op, b, c, push)
       : ((await auth(op, b, c)) ?? manage(op, b, c, push))
     res.end(JSON.stringify(result))
@@ -50,6 +50,15 @@ setInterval(() => {
   }
 }, 3600000).unref()
 const mime = {
+  '.webp': 'image/webp',
+  '.json': 'application/json',
+  '.wasm': 'application/wasm',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.glb': 'model/gltf-binary',
+  '.jpg': 'image/jpeg',
+  '.woff2': 'font/woff2',
   '.js': 'text/javascript',
   '.css': 'text/css',
   '.html': 'text/html; charset=utf-8',

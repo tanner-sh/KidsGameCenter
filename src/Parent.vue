@@ -3,8 +3,10 @@ import { computed, ref, onMounted, watch } from 'vue'
 import { House, Users, ChartNoAxesColumn, TabletSmartphone, Settings, LockKeyhole } from '@lucide/vue'
 import { set } from 'idb-keyval'
 import { request, dateKey, live } from './client'
-import { defaults, day, games, slots, slotValue, type Child } from './platform'
-import { ready, update, upgrade, load } from './offline'
+import { defaults, day, type Child } from './core/profile'
+import { games, slots, slotInfo } from './core/registry'
+import { slotValue } from './core/storage'
+import { ready, update, upgrade, downloadPack, removePack, downloaded, bytes } from './offline'
 import { limits } from './rules'
 import Animal from './Animal.vue'
 import ChildEditor from './ChildEditor.vue'
@@ -227,8 +229,9 @@ async function migrate(p: Child) {
 async function download() {
   await perform(async () => {
     for (const g of games) {
+      if (!g.offline) continue
       notice.value = '下载中 · ' + g.name
-      await load(g.id)
+      await downloadPack(g.id)
     }
     notice.value = '游戏已全部下载到本机'
   })
@@ -436,14 +439,16 @@ onMounted(() => {
               <details>
                 <summary>游戏进度和存档</summary>
                 <p v-for="s in dashboard.progress.filter((s: any) => s.child === p.id)" :key="s.slot">
-                  {{ gameName(s.slot.split('-')[0]) }} · {{ s.slot }} {{ s.value }} ·
+                  {{ gameName(slotInfo.get(s.slot)?.game.id || s.slot) }} · {{ s.slot }} {{ s.value }} ·
                   {{ when(s.updated) }}
                 </p>
                 <div class="row">
                   <button
-                    v-for="g in ['draw', 'blocks', 'fruit', 'memory', 'puzzle', 'bubble', 'mole']"
+                    v-for="g in games
+                      .filter((game) => Object.keys(game.slots).length)
+                      .map((game) => game.id)"
                     :key="g"
-                    @click="confirmAction('reset', { id: p.id, game: g }, '重置该游戏两档难度的存档？')"
+                    @click="confirmAction('reset', { id: p.id, game: g }, '重置该游戏所有难度的存档？')"
                   >
                     重置{{ gameName(g) }}
                   </button>
@@ -551,6 +556,21 @@ onMounted(() => {
           </template>
           <section class="box">
             <h3>本机离线游戏</h3>
+            <p>已校验 {{ downloaded.length }} 款 · {{ (bytes / 1048576).toFixed(2) }} MB</p>
+            <details>
+              <summary>逐款管理</summary>
+              <div v-for="g in games.filter((x) => x.offline)" :key="g.id" class="line">
+                <span>{{ g.name }} · {{ g.version }}</span>
+                <button
+                  :disabled="!ready || busy"
+                  @click="
+                    perform(() => (downloaded.includes(g.id) ? removePack(g.id) : downloadPack(g.id)))
+                  "
+                >
+                  {{ downloaded.includes(g.id) ? '清除缓存' : '下载' }}
+                </button>
+              </div>
+            </details>
             <button :disabled="!ready || busy" @click="download">全部下载</button
             ><button v-if="update" @click="upgrade">安装新版本</button>
             <button @click="confirmAction('leave', {}, '解除本浏览器的游戏设备绑定？')">

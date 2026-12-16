@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
-import { state, sync, choices, message, offline, type Child } from './platform'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { state, choices, message, offline, type Child } from './core/profile'
+import { sync } from './core/sync'
 import { Gamepad2, LockKeyhole, QrCode } from '@lucide/vue'
 import { request, symbols, enterParent } from './client'
 import { update, upgrade } from './offline'
@@ -53,14 +54,25 @@ function cancel() {
 onMounted(() => {
   localStorage.lastMode = 'play'
   void sync('list')
-  setInterval(() => {
+  const abort = new AbortController()
+  const timer = setInterval(() => {
     if (!document.hidden && state.value !== 'unbound' && !selected.value)
       void sync(state.value === 'select' ? 'list' : 'play')
   }, 2000)
-  window.addEventListener('pageshow', (e) => {
-    if (e.persisted) void sync('list')
+  window.addEventListener(
+    'pageshow',
+    (e) => {
+      if (e.persisted) void sync('list')
+    },
+    { signal: abort.signal },
+  )
+  window.addEventListener('online', () => void sync(state.value === 'select' ? 'list' : 'play'), {
+    signal: abort.signal,
   })
-  window.addEventListener('online', () => void sync(state.value === 'select' ? 'list' : 'play'))
+  onUnmounted(() => {
+    abort.abort()
+    clearInterval(timer)
+  })
 })
 </script>
 <template>

@@ -1,0 +1,90 @@
+import { get, set, del } from 'idb-keyval'
+import { slotKey } from '../../shared/catalog.mjs'
+import { slotInfo, slots, type Game } from './registry'
+import { profile, message, type Child } from './profile'
+
+export const pending = new Map<string, number>()
+let revision = 0
+export const mark = (slot: string) => pending.set(slot, ++revision)
+export function acknowledge(slot: string, change: number) {
+  if (pending.get(slot) === change) pending.delete(slot)
+}
+export function scan() {
+  pending.clear()
+  for (const slot of slots) mark(slot)
+}
+const keyFor = (id: string, slot: string) => 'play-' + id + '-' + slot
+const large = (slot: string) => ['draw', 'json'].includes(slotInfo.get(slot)?.type || '')
+export async function slotValue(p: Child, slot: string) {
+  if (slot === 'prefs') return JSON.stringify({ favorites: p.favorites, recent: p.recent })
+  const key = keyFor(p.id, slot)
+  if (!large(slot)) return localStorage.getItem(key)
+  const data = await get(key)
+  return data === undefined ? null : JSON.stringify(data)
+}
+export async function writeSlot(id: string, slot: string, value: string | null) {
+  const key = keyFor(id, slot)
+  if (!large(slot)) {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+    return
+  }
+  if (value === null) await del(key)
+  else await set(key, JSON.parse(value))
+}
+export function badge(label: string) {
+  const key = keyFor(profile.id, 'skills')
+  const skills = new Set<string>(JSON.parse(localStorage[key] || '[]'))
+  if (skills.has(label)) return
+  skills.add(label)
+  mark('skills')
+  void writeSlot(profile.id, 'skills', JSON.stringify([...skills])).catch(storageError)
+}
+function storageError() {
+  message.value = '本机存储空间不足，进度可能未保存'
+}
+export function storage(game: Game, level: number, signal: AbortSignal) {
+  const id = profile.id
+  function key(name: string) {
+    signal.throwIfAborted()
+    if (profile.id !== id) throw Error('档案已切换')
+    const slot = slotKey(game.id, level, name)
+    if (!slotInfo.has(slot)) throw Error('未注册存档 ' + name)
+    return slot
+  }
+  function read<T>(name = 'progress'): T | null {
+    const slot = key(name)
+    if (large(slot)) throw Error('请使用 load 读取异步存档')
+    return JSON.parse(localStorage.getItem(keyFor(id, slot)) || 'null')
+  }
+  async function load<T>(name = 'progress'): Promise<T | null> {
+    const value = await slotValue(profile, key(name))
+    signal.throwIfAborted()
+    return value === null ? null : JSON.parse(value)
+  }
+  async function save(name: string, data: unknown) {
+    const slot = key(name)
+    if (game.slots[name] === 'max' && data !== null && Number(data) <= Number(read(name))) return
+    mark(slot)
+    try {
+      await writeSlot(id, slot, data === null ? null : JSON.stringify(data))
+    } catch {
+      storageError()
+    }
+  }
+  async function migrate(name: string, convert: (old: unknown, version: number) => unknown) {
+    const slot = key(name),
+      k = keyFor(id, slot)
+    const version = (await get<number>('schema:' + k)) ?? 1
+    if (version > game.schemaVersion) throw Error('需要更新游戏版本')
+    if (version === game.schemaVersion) return
+    const old = await load(name)
+    const next = old === null ? null : convert(old, version)
+    await set('backup:' + version + ':' + k, old)
+    key(name)
+    await writeSlot(id, slot, next === null ? null : JSON.stringify(next))
+    mark(slot)
+    await set('schema:' + k, game.schemaVersion)
+  }
+  return { read, load, save, migrate, submitScore: (n: number) => save('best', n) }
+}

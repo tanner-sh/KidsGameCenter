@@ -1,0 +1,24 @@
+{
+  "id": "balls",
+  "name": "森林弹球",
+  "kind": "chick",
+  "category": "动动手",
+  "bg": "#8ed5ff",
+  "hint": "点一下让小球落下来吧",
+  "order": 10,
+  "version": "2.0.0",
+  "engine": "physics",
+  "age": 3,
+  "orientation": "any",
+  "input": ["touch", "mouse"],
+  "difficulty": [1, 2],
+  "offline": true,
+  "multiplayer": false,
+  "achievements": [],
+  "schemaVersion": 1,
+  "slots": {},
+  "performance": {
+    "targetFPS": 60,
+    "fallbackFPS": 30
+  }
+}

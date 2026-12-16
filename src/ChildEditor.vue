@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { games, animals, type Child } from './platform'
+import { games } from './core/registry'
+import { animals, type Child } from './core/profile'
 import Animal from './Animal.vue'
 import { symbols } from './client'
 const props = defineProps<{ child: Child }>()
@@ -75,8 +76,7 @@ function submit() {
           :key="s"
           @click="pattern = (pattern || '').slice(0, 3) + (i + 1)"
         >
-          {{ s }}</button
-        ><button @click="pattern = ''">清除</button>
+          {{ s }}</button><button @click="pattern = ''">清除</button>
       </div>
     </template>
     <template v-if="section === '时间'">
@@ -143,8 +143,9 @@ function submit() {
           />
           <select v-model="p.options[g.id].level">
             <option :value="0">默认</option>
-            <option :value="1">轻松</option>
-            <option :value="2">挑战</option>
+            <option v-for="level in g.difficulty" :key="level" :value="level">
+              {{ ['', '轻松', '挑战'][level] || '难度 ' + level }}
+            </option>
           </select>
         </div>
       </div>

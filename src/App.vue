@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import {
   History,
   Heart,
@@ -16,23 +16,18 @@ import {
   Palette,
   Shapes,
 } from '@lucide/vue'
-import { del } from 'idb-keyval'
-import {
-  progressKey,
-  sync,
-  games,
-  profile as p,
-  sound,
-  note,
-  speak,
-  save,
-  day,
-  totals,
-  type Game,
-} from './platform'
+import GameHost from './runtime/GameHost.vue'
+import { slotKey } from '../shared/catalog.mjs'
 import Animal from './Animal.vue'
 import Cover from './Cover.vue'
+import { mark, writeSlot } from './core/storage'
+import { silence, sound, note, speak } from './sdk/audio'
+import { covers, compatible, games, type Game } from './core/registry'
+import { sync, save, resetRound } from './core/sync'
 import {
+  profile as p,
+  day,
+  totals,
   allowed,
   gameLimit,
   difficulty,
@@ -40,14 +35,13 @@ import {
   offline,
   playing,
   opened,
-  resetRound,
   stars,
   badges,
   shop,
   message,
-} from './platform'
+} from './core/profile'
 import { request, enterParent } from './client'
-import { update, upgrade } from './offline'
+import { update, upgrade, ready, downloaded } from './offline'
 const rewards = ref(false)
 async function switchPlayer() {
   await sync()
@@ -67,7 +61,7 @@ async function buy(item: string) {
   }
 }
 import { limits, tick } from './rules'
-import { load } from './offline'
+
 const current = ref<Game>(),
   paused = ref(false),
   category = ref('全部游戏'),
@@ -77,6 +71,9 @@ const tabs = [
   ['动动手', Hand],
   ['动动脑', Shapes],
   ['小创作', Palette],
+  ...[...new Set(games.map((g) => g.category))]
+    .filter((c) => !['动动手', '动动脑', '小创作'].includes(c))
+    .map((c) => [c, LayoutGrid] as const),
   ['收藏', Heart],
   ['最近', History],
 ] as const
@@ -105,39 +102,47 @@ watch(remaining, (n) => {
 })
 watch(resetRound, () => round.value++)
 const locked = computed(() => !!status.value.reason)
+const host = ref<InstanceType<typeof GameHost>>()
 const loaded = ref(false)
 const active = computed(
   () => loaded.value && current.value && !paused.value && !rewards.value && !locked.value,
 )
 const error = ref(false)
-const player = computed(() => {
-  const g = current.value
-  if (!g) return
-  return defineAsyncComponent(async () => {
-    try {
-      const game = await load(g.id)
-      if (current.value === g) loaded.value = true
-      return game.default
-    } catch {
-      if (current.value === g) error.value = true
-      return { render: () => null }
-    }
-  })
+function failed() {
+  error.value = true
+  loaded.value = false
+}
+watch(
+  () => current.value && difficulty(current.value.id),
+  () => {
+    loaded.value = false
+    error.value = false
+  },
+)
+watch(round, () => {
+  loaded.value = false
+  error.value = false
 })
 async function restart() {
-  const key = progressKey(current.value!.id)
-  localStorage.removeItem(key)
-  await del(key).catch(() => {})
+  const g = current.value!
+  const name = host.value?.progressSlot() || 'progress'
+  if (g.slots[name] && g.slots[name] !== 'max') {
+    const slot = slotKey(g.id, difficulty(g.id), name)
+    mark(slot)
+    await writeSlot(p.id, slot, null)
+    if (current.value !== g) return
+  }
   round.value++
   paused.value = false
 }
 function toggleSound() {
   sound.value = !sound.value
   localStorage.mute = sound.value ? 'no' : 'yes'
-  window.speechSynthesis?.cancel()
+  silence()
   note()
 }
 function favorite(id: string) {
+  mark('prefs')
   p.favorites = p.favorites.includes(id) ? p.favorites.filter((x) => x !== id) : [...p.favorites, id]
   save()
   note(740)
@@ -148,6 +153,19 @@ function start(g: Game) {
     message.value = '这类游戏今天的时间用完啦'
     return
   }
+  if (offline.value && ready.value && (!g.offline || !downloaded.value.includes(g.id))) {
+    message.value = '请联网下载游戏后重试'
+    return
+  }
+  if (!compatible(g)) {
+    message.value = '当前设备缺少需要的输入方式'
+    return
+  }
+  if (g.orientation !== 'any' && !matchMedia('(orientation: ' + g.orientation + ')').matches) {
+    message.value = g.orientation === 'portrait' ? '请竖屏打开' : '请横屏打开'
+    return
+  }
+  mark('prefs')
   const counts = (p.plays[today.value] ??= {})
   counts[g.id] = (counts[g.id] || 0) + 1
   p.recent = [g.id, ...p.recent.filter((x) => x !== g.id)].slice(0, 12)
@@ -162,7 +180,7 @@ function start(g: Game) {
 function home() {
   current.value = undefined
   paused.value = false
-  window.speechSynthesis?.cancel()
+  silence()
   save()
 }
 watch(
@@ -183,7 +201,7 @@ watch(locked, (v) => {
 })
 watch(active, (playing) => {
   if (!playing) {
-    window.speechSynthesis?.cancel()
+    silence()
     save()
   }
 })
@@ -270,8 +288,19 @@ onMounted(() => {
       </nav>
       <section class="gallery">
         <article v-for="g in visible" :key="g.id">
-          <button class="tile" @click="start(g)">
-            <div class="art" :style="{ backgroundColor: g.bg }"><Cover :id="g.id" :kind="g.kind" /></div>
+          <button
+            class="tile"
+            @click="start(g)"
+            :title="g.age + ' 岁以上' + (g.multiplayer ? ' · 多人' : '')"
+          >
+            <div class="art" :style="{ backgroundColor: g.bg }">
+              <img
+                v-if="covers['../games/' + g.id + '/cover.webp']"
+                :src="covers['../games/' + g.id + '/cover.webp']"
+                alt=""
+                style="width: 100%; height: 100%; object-fit: contain"
+              /><Cover v-else :id="g.id" :kind="g.kind" />
+            </div>
             <div class="caption">
               {{ g.name }}<span><Play fill="white" /></span>
             </div>
@@ -308,11 +337,14 @@ onMounted(() => {
       <button class="circle" aria-label="暂停" @click="paused = true"><Pause /></button>
     </header>
     <div class="stage" :inert="!active">
-      <component
-        :is="player"
-        :key="round + '-' + difficulty(current.id)"
+      <GameHost
+        ref="host"
+        :game="current"
+        :key="current.id + '-' + round + '-' + difficulty(current.id)"
         :paused="!active"
         :level="difficulty(current.id)"
+        @ready="loaded = true"
+        @failed="failed"
       />
       <div v-if="!loaded && !error" class="center">正在打开…</div>
       <div v-if="error" class="center">请联网下载游戏后重试</div>

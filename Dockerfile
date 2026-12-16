@@ -11,6 +11,7 @@ WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY server.mjs .
 COPY backend ./backend
+COPY shared ./shared
 COPY --from=build /app/node_modules ./node_modules
 RUN mkdir data && chown node:node data
 USER node

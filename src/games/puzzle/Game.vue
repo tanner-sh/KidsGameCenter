@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { badge } from '../../platform'
+import { useGame } from '../../sdk'
 import { computed, ref } from 'vue'
 import Animal from '../../Animal.vue'
-import { progressKey, animals, note, type PlayProps } from '../../platform'
+import { animals, type PlayProps } from '../../sdk'
+const game = useGame()
+
 const doc = document
 const p = defineProps<PlayProps>(),
   cols = p.level === 1 ? 2 : 3,
@@ -11,9 +13,9 @@ const pieces = ref<number[]>([]),
   selected = ref(-1),
   kind = ref(0)
 const solved = computed(() => pieces.value.every((x, i) => x === i))
-const key = progressKey('puzzle')
+const data = game.storage.read<{ pieces: number[]; kind: number }>()
 function shuffle() {
-  localStorage.removeItem(key)
+  void game.storage.save('progress', null)
   kind.value = (kind.value + 1) % animals.length
   pieces.value = Array.from({ length: n }, (_, i) => i)
   for (let i = 0; i < (cols === 2 ? 1 : 4); i++) swap(i, i + 1 + Math.floor(Math.random() * (n - i - 1)))
@@ -22,8 +24,7 @@ function swap(i: number, j: number) {
   const a = pieces.value
   ;[a[i], a[j]] = [a[j], a[i]]
 }
-if (localStorage[key]) {
-  const data = JSON.parse(localStorage[key])
+if (data) {
   pieces.value = data.pieces
   kind.value = data.kind
 } else shuffle()
@@ -34,9 +35,9 @@ function tap(i: number) {
     swap(i, selected.value)
     selected.value = -1
   }
-  localStorage[key] = JSON.stringify({ pieces: pieces.value, kind: kind.value })
-  if (solved.value) badge('拼图小能手')
-  note(solved.value ? 960 : 540)
+  void game.storage.save('progress', { pieces: pieces.value, kind: kind.value })
+  if (solved.value) game.achievements.emit('拼图小能手')
+  game.audio.note(solved.value ? 960 : 540)
 }
 </script>
 <template>

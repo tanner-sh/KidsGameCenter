@@ -1,5 +1,6 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
+import { games } from '../backend/catalog.mjs'
 import { fixture } from './fixture.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { readdirSync, copyFileSync, mkdirSync } from 'node:fs'
@@ -46,7 +47,7 @@ try {
   await a.getByLabel(/允许离线/).check()
   await tap(a, '确认绑定')
   await c.waitForSelector('.tile')
-  assert.equal(await c.locator('.tile').count(), 13)
+  assert.equal(await c.locator('.tile').count(), games.length)
   await post(c, 'dashboard', {}, 401)
   await post(c, 'claim', { code: short, name: 'dup' }, 400)
   await tap(a, '首页')
@@ -100,9 +101,7 @@ try {
   console.log('shared quotas, saves, reset, shop, revoke OK')
   await tap(a, '统计')
   await text(a, '每日趋势')
-  await a.screenshot({ path: '/tmp/forest-report2.png', fullPage: true })
   await tap(a, '首页')
-  await a.screenshot({ path: '/tmp/forest-home2.png' })
   assert.ok(await a.evaluate(() => document.body.scrollWidth <= innerWidth))
   await post(a, 'pin', { pin: '1234' })
   await post(a, 'lock')

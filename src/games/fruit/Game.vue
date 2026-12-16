@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { badge } from '../../platform'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { note, progressKey, type PlayProps } from '../../platform'
+import { scene, svgTexture } from '../../engines/pixi'
+import { useGame } from '../../sdk'
+import { computed, shallowRef, onMounted, onUnmounted, ref, watch } from 'vue'
+import { type PlayProps } from '../../sdk'
 import Fruit from './Fruit.vue'
+const game = useGame()
+const layer = ref<HTMLElement>(),
+  effects = ref<HTMLCanvasElement>()
 
 const props = defineProps<PlayProps>()
 const field = ref<HTMLDivElement>()
@@ -11,11 +15,9 @@ const radius = computed(() => Math.min(props.level === 1 ? 54 : 43, width.value 
 const score = ref(0),
   seconds = ref(45)
 const state = ref<'ready' | 'playing' | 'done'>('ready')
-const recordKey = progressKey('fruit') + '-best'
-const best = ref(Number(localStorage.getItem(recordKey)) || 0)
+const best = ref(game.storage.read<number>('best') || 0)
 type Point = { x: number; y: number }
 type Body = Point & {
-  id: number
   type: number
   vx: number
   vy: number
@@ -23,14 +25,11 @@ type Body = Point & {
   spin: number
   cut: boolean
 }
-const objects = ref<Body[]>([])
-const bursts = ref<(Point & { id: number; age: number; label: string; color: string })[]>([])
-const trail = ref<(Point & { time: number })[]>([])
-let serial = 0,
-  elapsed = 0,
-  nextWave = 0,
-  frame = 0,
-  last = 0
+const objects = shallowRef<Body[]>([])
+const bursts = shallowRef<(Point & { age: number; label: string; color: string })[]>([])
+const trail = shallowRef<(Point & { time: number })[]>([])
+let elapsed = 0,
+  nextWave = 0
 let pointer: number | undefined,
   previous: Point | undefined,
   chain = 0,
@@ -38,13 +37,14 @@ let pointer: number | undefined,
 const gravity = props.level === 1 ? 680 : 1020
 
 function reset() {
+  lastHit = -1
+  chain = 0
   elapsed = nextWave = score.value = 0
   seconds.value = 45
   state.value = 'ready'
   bursts.value = []
   objects.value = [1, 0, 2].map((type, i) => ({
     type,
-    id: serial++,
     x: width.value / 2 + (i - 1) * radius.value * 2.4,
     y: 310,
     vx: 0,
@@ -53,6 +53,7 @@ function reset() {
     spin: 0,
     cut: false,
   }))
+  render()
 }
 function launch() {
   const count = 1 + Math.floor(Math.random() * (props.level + 1))
@@ -65,7 +66,6 @@ function launch() {
     const vy = -Math.sqrt(2 * gravity * (y - apex))
     objects.value.push({
       type: Math.floor(Math.random() * 4),
-      id: serial++,
       x,
       y,
       vx: (w / 2 - x) * (0.15 + Math.random() * 0.22),
@@ -82,11 +82,12 @@ function advance(dt: number) {
   seconds.value = Math.max(0, Math.ceil(45 - elapsed))
   if (!seconds.value) {
     state.value = 'done'
+    cancel?.()
     stop()
-    if (score.value >= 20) badge('水果高手')
+    if (score.value >= 20) game.achievements.emit('水果高手')
     best.value = Math.max(best.value, score.value)
-    localStorage.setItem(recordKey, String(best.value))
-    note(880, 0.4)
+    void game.storage.submitScore(best.value)
+    game.audio.note(880, 0.4)
     return
   }
   if (elapsed >= nextWave) launch()
@@ -101,17 +102,68 @@ function advance(dt: number) {
   bursts.value = bursts.value.filter((b) => b.age < 0.65)
   trail.value = trail.value.filter((p) => elapsed - p.time < 0.14)
 }
-function tick(now: number) {
-  if (state.value === 'playing' && !props.paused) advance(Math.min((now - last) / 1000, 0.1))
-  last = now
-  frame = requestAnimationFrame(tick)
+let render = () => {}
+let cancel: (() => void) | undefined
+async function init() {
+  const el = layer.value!
+  const images = await Promise.all(Array.from(el.querySelectorAll('svg'), svgTexture))
+  game.signal.throwIfAborted()
+  const view = await scene(game, el, () => render())
+  render = () => {
+    if (!el.clientHeight) return
+    const w = width.value,
+      r = radius.value
+    view.begin(w, 600)
+    if (game.loop.quality.shadows) {
+      for (const o of objects.value)
+        view.sprite(images[o.type + (o.cut ? 4 : 0)], o.x, o.y + 4, (r * 128) / 48, o.angle, 0.15)
+    }
+    for (const o of objects.value)
+      view.sprite(images[o.type + (o.cut ? 4 : 0)], o.x, o.y, (r * 128) / 48, o.angle)
+    view.end()
+    const canvas = effects.value!,
+      scale = (game.loop.ratio * el.clientHeight) / 600
+    const cw = Math.round(w * scale),
+      ch = Math.round(600 * scale)
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw
+      canvas.height = ch
+    }
+    const c = canvas.getContext('2d')!
+    c.setTransform(scale, 0, 0, scale, 0, 0)
+    c.clearRect(0, 0, w, 600)
+    c.lineCap = c.lineJoin = 'round'
+    c.strokeStyle = 'white'
+    c.textAlign = 'center'
+    for (const b of bursts.value) {
+      c.globalAlpha = Math.min(1, (0.65 - b.age) * 4)
+      const n = Math.round(10 * game.loop.quality.particles)
+      c.fillStyle = b.color
+      c.lineWidth = 1.5
+      for (let i = 0; i < n; i++) {
+        const a = (i * Math.PI * 2) / n,
+          d = r + b.age * (i % 2 ? 155 : 98)
+        c.beginPath()
+        c.arc(b.x + d * Math.sin(a), b.y + d * Math.cos(a), 8 - b.age * 10, 0, Math.PI * 2)
+        c.fill()
+        c.stroke()
+      }
+      c.font = 'bold ' + r * 0.44 + 'px sans-serif'
+      c.fillStyle = '#ad451d'
+      c.lineWidth = 6
+      c.strokeText(b.label, b.x, b.y - 22 - b.age * 100)
+      c.fillText(b.label, b.x, b.y - 22 - b.age * 100)
+    }
+    c.globalAlpha = 1
+    c.lineWidth = 9
+    c.beginPath()
+    for (const p of trail.value) c.lineTo(p.x, p.y)
+    c.stroke()
+  }
+  render()
 }
 function point(e: PointerEvent) {
-  const rect = field.value!.getBoundingClientRect()
-  return {
-    x: ((e.clientX - rect.left) * width.value) / rect.width,
-    y: ((e.clientY - rect.top) * 600) / rect.height,
-  }
+  return game.input.point(e, field.value!, width.value, 600)
 }
 function down(e: PointerEvent) {
   if (props.paused || pointer !== undefined || state.value === 'done' || e.button !== 0) return
@@ -131,6 +183,10 @@ function move(e: PointerEvent) {
   if (length < 1) return
   if (state.value === 'ready') {
     state.value = 'playing'
+    cancel = game.loop.frame((dt) => {
+      advance(dt)
+      render()
+    })
     nextWave = 0.65
     for (const o of objects.value) o.vy = -190
   }
@@ -145,9 +201,8 @@ function move(e: PointerEvent) {
     lastHit = elapsed
     const points = Math.min(chain, 5)
     score.value += points
-    note(480 + points * 95)
+    game.audio.note(480 + points * 95)
     bursts.value.push({
-      id: serial++,
       x: o.x,
       y: o.y,
       age: 0,
@@ -158,7 +213,6 @@ function move(e: PointerEvent) {
     for (const side of [-1, 1]) {
       objects.value.push({
         ...o,
-        id: serial++,
         cut: true,
         angle: (Math.atan2(dy, dx) * 180) / Math.PI + (side === 1 ? 180 : 0),
         vx: o.vx * 0.4 - ((side * dy) / length) * 150,
@@ -187,15 +241,14 @@ const observer = new ResizeObserver(([entry]) => {
   width.value = next
   stop()
   if (state.value === 'ready') reset()
+  else render()
 })
 onMounted(() => {
   observer.observe(field.value!)
-  last = performance.now()
-  frame = requestAnimationFrame(tick)
+  game.defer(init())
 })
 onUnmounted(() => {
   observer.disconnect()
-  cancelAnimationFrame(frame)
 })
 </script>
 <template>
@@ -231,54 +284,12 @@ onUnmounted(() => {
     <div class="hud">
       <span>⭐ {{ score }} 分</span><span :class="{ urgent: seconds <= 10 }">{{ seconds }} 秒</span>
     </div>
-    <svg class="play" :viewBox="'0 0 ' + width + ' 600'">
-      <g
-        v-for="o in objects"
-        :key="o.id"
-        :class="{ whole: !o.cut }"
-        :transform="
-          'translate(' + o.x + ' ' + o.y + ') rotate(' + o.angle + ') scale(' + radius / 48 + ')'
-        "
-      >
-        <Fruit :type="o.type" :cut="o.cut" />
-      </g>
-      <g
-        v-for="b in bursts"
-        :key="b.id"
-        :transform="'translate(' + b.x + ' ' + b.y + ')'"
-        :opacity="Math.min(1, (0.65 - b.age) * 4)"
-      >
-        <circle
-          v-for="i in 10"
-          :key="i"
-          :transform="'rotate(' + 36 * i + ')'"
-          :cy="radius + b.age * (i % 2 ? 155 : 98)"
-          :r="8 - b.age * 10"
-          :fill="b.color"
-          stroke="white"
-          stroke-width="1.5"
-        />
-        <text
-          :y="-22 - b.age * 100"
-          text-anchor="middle"
-          fill="#ad451d"
-          stroke="#fff"
-          stroke-width="6"
-          paint-order="stroke"
-          :font-size="radius * 0.44"
-        >
-          {{ b.label }}
-        </text>
-      </g>
-      <polyline
-        :points="trail.map((p) => p.x + ',' + p.y).join(' ')"
-        fill="none"
-        stroke="white"
-        stroke-width="9"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      />
-    </svg>
+    <div class="play" ref="layer">
+      <svg v-for="i in 8" :key="i" class="source" width="256" height="256" viewBox="-64 -64 128 128">
+        <Fruit :type="(i - 1) % 4" :cut="i > 4" />
+      </svg>
+      <canvas ref="effects" class="play"></canvas>
+    </div>
     <div class="guide" v-if="state === 'ready'">
       滑过水果开始吧！<small>一笔切中多个，连切加分</small>
     </div>
@@ -307,10 +318,11 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
 }
-.whole {
-  filter: drop-shadow(0 5px 2px #255c5730);
+.source {
+  display: none;
 }
 .hud {
+  z-index: 1;
   position: absolute;
   top: 3%;
   width: 100%;

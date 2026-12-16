@@ -1,22 +1,32 @@
 <script setup lang="ts">
+import { useGame } from '../../sdk'
+import { physics } from '../../engines/physics'
+import { surface } from '../../engines/canvas'
 import Matter from 'matter-js'
 import { onMounted, onUnmounted, ref } from 'vue'
-import { colors, note, type PlayProps } from '../../platform'
+import { colors, type PlayProps } from '../../sdk'
+const game = useGame()
+
 const props = defineProps<PlayProps>(),
   canvas = ref<HTMLCanvasElement>()
-const { Engine, Bodies, Composite } = Matter,
-  engine = Engine.create()
-let frame = 0,
-  w = 0,
+const { Bodies, Composite } = Matter,
+  engine = physics(game)
+let w = 0,
   h = 0,
-  observer: ResizeObserver,
-  last = 0
+  observer: ResizeObserver
 function resize() {
   const el = canvas.value!
+  if (!el.clientWidth || !el.clientHeight) return
+  const balls = engine.world.bodies.filter((b) => !b.isStatic)
+  const oldW = w,
+    oldH = h
   w = el.clientWidth
   h = el.clientHeight
-  el.width = w * 2
-  el.height = h * 2
+  for (const ball of balls) {
+    const ratio = Math.min(w, h) / Math.min(oldW, oldH)
+    Matter.Body.scale(ball, ratio, ratio)
+    Matter.Body.setPosition(ball, { x: (ball.position.x * w) / oldW, y: (ball.position.y * h) / oldH })
+  }
   Composite.clear(engine.world, false)
   const wall = { isStatic: true },
     pegs = []
@@ -31,6 +41,7 @@ function resize() {
         ),
       )
   Composite.add(engine.world, [
+    ...balls,
     ...pegs,
     Bodies.rectangle(w / 2, h + 20, w, 40, wall),
     Bodies.rectangle(-20, h / 2, 40, h * 3, wall),
@@ -40,22 +51,18 @@ function resize() {
 function drop(e: PointerEvent) {
   if (props.paused) return
   const balls = engine.world.bodies.filter((b) => !b.isStatic)
-  if (balls.length >= 35) Composite.remove(engine.world, balls[0])
+  for (const b of balls.slice(0, Math.max(0, balls.length - game.loop.quality.bodies + 1)))
+    Composite.remove(engine.world, b)
   const r = Math.min(w, h) * 0.036
   const ball = Bodies.circle(Math.min(w - r, Math.max(r, e.offsetX)), r, r, {
     restitution: 0.79,
     render: { fillStyle: colors[balls.length % 7] },
   })
   Composite.add(engine.world, ball)
-  note(480 + Math.random() * 240)
+  game.audio.note(480 + Math.random() * 240)
 }
-function loop(time: number) {
-  frame = requestAnimationFrame(loop)
-  if (props.paused || time - last < 14) return
-  last = time
-  Engine.update(engine, 1000 / 60)
-  const ctx = canvas.value!.getContext('2d')!
-  ctx.setTransform(2, 0, 0, 2, 0, 0)
+function loop() {
+  const ctx = surface(canvas.value!, w, h, game.loop.ratio)
   ctx.clearRect(0, 0, w, h)
   for (const b of engine.world.bodies) {
     const r = b.circleRadius
@@ -78,12 +85,10 @@ onMounted(() => {
   observer = new ResizeObserver(resize)
   observer.observe(canvas.value!)
   resize()
-  loop(0)
+  game.loop.frame(loop)
 })
 onUnmounted(() => {
-  cancelAnimationFrame(frame)
   observer.disconnect()
-  Engine.clear(engine)
 })
 </script>
 <template><canvas ref="canvas" style="width: 100%; height: 100%" @pointerdown="drop" /></template>

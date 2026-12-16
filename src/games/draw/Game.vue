@@ -1,42 +1,67 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { useGame } from '../../sdk'
+import { onMounted, ref, watch, shallowReactive } from 'vue'
 import { Eraser, Undo2 } from '@lucide/vue'
-import { get, set } from 'idb-keyval'
-import { progressKey, colors } from '../../platform'
+import { surface } from '../../engines/canvas'
+import { colors } from '../../sdk'
+const game = useGame()
+
 const canvas = ref<HTMLCanvasElement>(),
   ink = ref(colors[0])
 type Line = { color: string; points: number[][] }
 const lines: Line[] = [],
-  active = new Map<number, Line>()
+  active = shallowReactive(new Map<number, Line>())
 function render() {
   const el = canvas.value!,
-    ctx = el.getContext('2d')!
+    ctx = surface(el, 1800, 1100)
   ctx.clearRect(0, 0, el.width, el.height)
   ctx.lineCap = ctx.lineJoin = 'round'
-  for (const line of lines) {
-    ctx.strokeStyle = line.color
-    ctx.lineWidth = line.color === 'white' ? 75 : 24
-    ctx.beginPath()
-    const [x, y] = line.points[0]
-    ctx.moveTo(x + 0.1, y)
-    for (const [a, b] of line.points) ctx.lineTo(a, b)
-    ctx.stroke()
-  }
+  for (const line of lines) stroke(ctx, line)
 }
-const key = progressKey('draw')
+function stroke(ctx: CanvasRenderingContext2D, line: Line) {
+  ctx.strokeStyle = line.color
+  ctx.lineWidth = line.color === 'white' ? 75 : 24
+  ctx.beginPath()
+  const [x, y] = line.points[0]
+  ctx.moveTo(x + 0.1, y)
+  for (const [a, b] of line.points) ctx.lineTo(a, b)
+  ctx.stroke()
+}
+
+const pages = ['progress', 'second', 'third']
+const page = ref(0),
+  loading = ref(false)
+const props = defineProps<{ paused: boolean }>()
 function persist() {
-  void set(key, lines).catch(() => {})
+  if (!game.signal.aborted && !loading.value) void game.storage.save(game.progressSlot, lines)
 }
-onMounted(async () => {
-  const stored = await get<Line[]>(key).catch(() => undefined)
-  if (stored && canvas.value && !lines.length) {
-    lines.push(...stored)
+watch(
+  () => props.paused,
+  (paused) => {
+    if (paused && active.size) {
+      active.clear()
+      persist()
+    }
+  },
+)
+async function openPage(n: number) {
+  if (loading.value || active.size) return
+  loading.value = true
+  try {
+    const stored = await game.storage.load<Line[]>(pages[n])
+    lines.length = 0
+    if (stored) for (const line of stored) lines.push(line)
+    page.value = n
+    game.progressSlot = pages[n]
     render()
+  } finally {
+    loading.value = false
   }
-})
+}
+onMounted(() => game.defer(openPage(0)))
 function draw(e: PointerEvent) {
-  const el = canvas.value!,
-    rect = el.getBoundingClientRect()
+  if (loading.value || !game.active) return
+  const el = canvas.value!
   if (e.type === 'pointerdown') {
     el.setPointerCapture(e.pointerId)
     const line = { color: ink.value, points: [] }
@@ -45,11 +70,11 @@ function draw(e: PointerEvent) {
   }
   const line = active.get(e.pointerId)
   if (!line) return
-  line.points.push([
-    ((e.clientX - rect.x) * el.width) / rect.width,
-    ((e.clientY - rect.y) * el.height) / rect.height,
-  ])
-  render()
+  const { x, y } = game.input.point(e, el, el.width, el.height)
+  line.points.push([x, y])
+  const ctx = el.getContext('2d')!
+  ctx.lineCap = ctx.lineJoin = 'round'
+  stroke(ctx, { color: line.color, points: line.points.slice(-2) })
 }
 </script>
 <template>
@@ -68,6 +93,9 @@ function draw(e: PointerEvent) {
       "
     ></canvas>
     <div class="paints">
+      <button aria-label="切换画作" :disabled="loading" @click="openPage((page + 1) % pages.length)">
+        {{ page + 1 }}/3
+      </button>
       <button
         v-for="c in [...colors, '#59372a', 'white']"
         :key="c"
@@ -80,6 +108,7 @@ function draw(e: PointerEvent) {
       </button>
       <button
         aria-label="撤销"
+        :disabled="loading || active.size > 0"
         @click="
           () => {
             lines.pop()
@@ -108,7 +137,8 @@ canvas {
 .paints button {
   border: 3px solid white;
   background: #fff9db;
-  width: min(8vw, 60px);
+  width: min(7.2vw, 60px);
+  font-size: min(3vw, 18px);
   aspect-ratio: 1;
   border-radius: 50%;
 }

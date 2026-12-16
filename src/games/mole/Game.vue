@@ -1,23 +1,25 @@
 <script setup lang="ts">
-import { highScore } from '../../platform'
-import { ref, onUnmounted } from 'vue'
-import { note, type PlayProps } from '../../platform'
+import { useGame } from '../../sdk'
+import { ref } from 'vue'
+import { type PlayProps } from '../../sdk'
 import Animal from '../../Animal.vue'
+const game = useGame()
+
 const p = defineProps<PlayProps>(),
   active = ref(2),
   hits = ref(0)
-const timer = setInterval(
+game.clock.every(
   () => {
     if (!p.paused) active.value = 1 + Math.floor(Math.random() * (p.level === 1 ? 6 : 9))
   },
   p.level === 1 ? 1850 : 950,
 )
-onUnmounted(() => clearInterval(timer))
+
 function hit(i: number) {
   if (i === active.value) {
-    note(670, 0.3)
+    game.audio.note(670, 0.3)
     hits.value++
-    highScore('mole', hits.value)
+    void game.storage.submitScore(hits.value)
     active.value = 0
   }
 }

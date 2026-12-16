@@ -1,38 +1,39 @@
 <script setup lang="ts">
-import { badge } from '../../platform'
+import { useGame } from '../../sdk'
 import { ref } from 'vue'
 import Animal from '../../Animal.vue'
-import { progressKey, animals, note, type PlayProps } from '../../platform'
+import { animals, type PlayProps } from '../../sdk'
+const game = useGame()
+
 const props = defineProps<PlayProps>()
 const shown = ref<number[]>([]),
   done = ref<number[]>([]),
   deck = ref<string[]>([])
-const key = progressKey('memory')
+const data = game.storage.read<{ deck: string[]; done: number[] }>()
 function reset() {
-  localStorage.removeItem(key)
+  void game.storage.save('progress', null)
   const list = animals.slice(0, props.level === 1 ? 3 : 6)
   deck.value = list.concat(list).sort(() => Math.random() - 0.5)
   shown.value = []
   done.value = []
 }
-if (localStorage[key]) {
-  const data = JSON.parse(localStorage[key])
+if (data) {
   deck.value = data.deck
   done.value = data.done
 } else reset()
 function flip(i: number) {
   if (shown.value.length === 2 || shown.value.includes(i) || done.value.includes(i)) return
-  note()
+  game.audio.note()
   shown.value.push(i)
   if (shown.value.length === 2) {
     const [a, b] = shown.value
     if (deck.value[a] === deck.value[b]) {
       done.value.push(a, b)
-      if (done.value.length === deck.value.length) badge('记忆达人')
-      localStorage[key] = JSON.stringify({ deck: deck.value, done: done.value })
-      note(880, 0.5)
+      if (done.value.length === deck.value.length) game.achievements.emit('记忆达人')
+      void game.storage.save('progress', { deck: deck.value, done: done.value })
+      game.audio.note(880, 0.5)
       shown.value = []
-    } else setTimeout(() => (shown.value = []), 1100)
+    } else game.clock.delay(() => (shown.value = []), 1100)
   }
 }
 </script>

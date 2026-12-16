@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { dateKey } from './client'
-import { games, type Child } from './platform'
+import { games } from './core/registry'
+import { type Child } from './core/profile'
 const props = defineProps<{ children: Child[]; data: any }>()
 const start = defineModel<string>('start', { required: true }),
   end = defineModel<string>('end', { required: true })
@@ -62,8 +63,7 @@ const events = computed(() =>
   <section v-if="!child" class="box">
     <h3>按孩子</h3>
     <div v-for="p in children" :key="p.id" class="line">
-      <span>{{ p.name }}</span
-      ><b>{{ time(total('seconds', (r) => r.child === p.id)) }}</b>
+      <span>{{ p.name }}</span><b>{{ time(total('seconds', (r) => r.child === p.id)) }}</b>
     </div>
   </section>
   <section class="box">
@@ -71,8 +71,7 @@ const events = computed(() =>
     <p v-if="!dates.length">所选日期暂无游戏记录</p>
     <div v-for="d in dates" :key="d">
       <div class="line">
-        <span>{{ d }}</span
-        >{{ time(total('seconds', (r) => r.date === d)) }}
+        <span>{{ d }}</span>{{ time(total('seconds', (r) => r.date === d)) }}
       </div>
       <progress :value="total('seconds', (r) => r.date === d)" :max="maximum" />
     </div>

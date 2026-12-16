@@ -1,0 +1,24 @@
+{
+  "id": "duo",
+  "name": "双人摘星",
+  "kind": "frog",
+  "category": "动动手",
+  "bg": "#88e1eb",
+  "hint": "和家人一起点亮星星吧",
+  "order": 9,
+  "version": "2.0.0",
+  "engine": "vue",
+  "age": 3,
+  "orientation": "any",
+  "input": ["touch", "mouse"],
+  "difficulty": [1, 2],
+  "offline": true,
+  "multiplayer": true,
+  "achievements": [],
+  "schemaVersion": 1,
+  "slots": {},
+  "performance": {
+    "targetFPS": 60,
+    "fallbackFPS": 30
+  }
+}
