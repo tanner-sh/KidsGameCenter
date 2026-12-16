@@ -41,7 +41,7 @@ import {
   message,
 } from './core/profile'
 import { request, enterParent } from './client'
-import { update, upgrade, ready, downloaded } from './offline'
+import { update, upgrade, refreshApp, ready, downloaded } from './offline'
 const rewards = ref(false)
 async function switchPlayer() {
   await sync()
@@ -302,6 +302,9 @@ onMounted(() => {
       <div class="panel mini">
         <Animal kind="bear" />
         <h2>休息一下</h2>
+        <button class="secondary" @click="update ? upgrade() : refreshApp()">
+          {{ update ? '安装新版本' : '检查更新 / 刷新' }}
+        </button>
         <div class="actions">
           <button class="circle" aria-label="回到大厅" @click="home"><House /></button>
           <button class="primary" @click="paused = false"><Play />继续玩</button>
@@ -342,6 +345,7 @@ onMounted(() => {
       </button>
       <button v-if="mode === 'shared'" class="secondary" @click="switchPlayer">切换玩家</button>
       <button v-if="update" @click="upgrade">安装新版本</button
+      ><button v-else class="secondary" @click="refreshApp">检查更新 / 刷新</button
       ><button class="primary" @click="rewards = false">回到大厅</button>
     </div>
   </div>

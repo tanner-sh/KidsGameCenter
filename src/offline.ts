@@ -17,6 +17,17 @@ const apply = registerSW({
 export function upgrade() {
   void apply(true)
 }
+// Standalone (home-screen) apps have no browser reload button: check for a new build, then reload.
+export async function refreshApp() {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration()
+    await reg?.update()
+    if (reg?.waiting) return void apply(true)
+  } catch {
+    /* Offline: fall through to a plain reload. */
+  }
+  location.reload()
+}
 async function matches(response: Response | undefined, file: FileEntry) {
   if (!response?.ok) return false
   const data = await response.arrayBuffer()
