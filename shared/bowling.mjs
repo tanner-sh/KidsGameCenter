@@ -272,16 +272,9 @@ export function applyRoll(state, knockedInput) {
   const board = scoreBoard(nextRolls, state.level)
   const afterTurn = currentTurn(nextRolls, state.level)
 
-  const wasFreshRack = state.standing.length === cfg.pins
-  const clearedAll = remaining.length === 0
-  let event = 'open'
-  if (knocked === 0) {
-    event = 'gutter'
-  } else if (wasFreshRack && clearedAll) {
-    event = 'strike'
-  } else if (!wasFreshRack && clearedAll) {
-    event = 'spare'
-  }
+  // 以计分板为准，首投落沟后清台仍是补中，末轮奖励投球也遵循相同规则。
+  const symbol = board.frames[beforeTurn.frameIndex].symbols[beforeTurn.rollInFrame]
+  const event = symbol === 'X' ? 'strike' : symbol === '/' ? 'spare' : knocked === 0 ? 'gutter' : 'open'
 
   const strikes = state.strikes + (event === 'strike' ? 1 : 0)
   const spares = state.spares + (event === 'spare' ? 1 : 0)
@@ -329,26 +322,16 @@ export function deserialize(raw) {
     }
     if (!Array.isArray(obj.standing)) return null
     const validStanding = obj.standing.filter((id) => Number.isInteger(id) && id >= 0 && id < cfg.pins)
-    const board = scoreBoard(obj.rolls, obj.level)
-    const turn = currentTurn(obj.rolls, obj.level)
-    const standing = board.done
-      ? []
-      : validStanding.length === turn.pinsRemaining
-        ? validStanding
-        : fullRack(cfg.pins).slice(0, turn.pinsRemaining)
-    return {
-      version: 1,
-      level: obj.level,
-      skin: SKINS.includes(obj.skin) ? obj.skin : 'cyan',
-      control: CONTROLS.includes(obj.control) ? obj.control : 'swipe',
-      rolls: obj.rolls,
-      standing,
-      strikes: Number.isInteger(obj.strikes) && obj.strikes >= 0 ? obj.strikes : 0,
-      spares: Number.isInteger(obj.spares) && obj.spares >= 0 ? obj.spares : 0,
-      streak: Number.isInteger(obj.streak) && obj.streak >= 0 ? obj.streak : 0,
-      maxStreak: Number.isInteger(obj.maxStreak) && obj.maxStreak >= 0 ? obj.maxStreak : 0,
-      done: board.done,
+    // 从投球记录重建统计，纠正旧版存档中误记的全中。
+    let restored = createGame(obj.level, obj)
+    for (const n of obj.rolls) {
+      if (restored.done || n > restored.standing.length) return null
+      restored = applyRoll(restored, n).state
     }
+    if (new Set(validStanding).size === restored.standing.length) {
+      restored.standing = [...new Set(validStanding)]
+    }
+    return restored
   } catch {
     return null
   }

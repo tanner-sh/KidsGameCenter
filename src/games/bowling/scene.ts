@@ -270,7 +270,7 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
       scene.fog = new T.FogExp2(0x06091c, 0.026)
 
       camera = new T.PerspectiveCamera(44, width / Math.max(1, height), 0.1, 80)
-      camera.position.set(0, 2.05, 2.55)
+      camera.position.set(0, 2.05, 3.55)
       camera.lookAt(0, 0.22, -7.2)
 
       // 霓虹灯光体系
@@ -503,13 +503,16 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
 
   initThree()
 
+  const sideDock = () => height < 480 && width >= 560
+
   function updateCameraProjection() {
     if (!camera) return
     const aspect = width / Math.max(1, height)
     camera.aspect = aspect
-    // 竖屏适当增大视野，保证左右护栏/沟槽完整入镜
-    camera.fov = aspect < 0.85 ? 58 : aspect < 1.2 ? 49 : 43
-    camera.updateProjectionMatrix()
+    // 给投球按钮和蓄力条留出空间，矮屏同步扩大视野。
+    camera.fov = aspect < 0.85 ? 58 : height < 480 ? 68 : 55
+    const shift = sideDock() ? 0 : Math.max(0, 124 - height * 0.17)
+    camera.setViewOffset(width, height, 0, shift, width, height)
   }
 
   function resize(w: number, h: number, nextDpr = Math.min(window.devicePixelRatio || 1, 2)) {
@@ -603,10 +606,10 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
     // 简单透视投影：(x, z) -> 屏幕 (sx, sy)
     const project = (wx: number, wz: number) => {
       const t = Math.max(0, Math.min(1.15, wz / PIT_Z))
-      const nearY = height * 0.88
-      const farY = height * 0.22
+      const nearY = sideDock() ? height * 0.94 : Math.min(height * 0.85, height - 122)
+      const farY = height * (sideDock() ? 0.42 : 0.32)
       const sy = nearY + (farY - nearY) * Math.pow(t, 0.78)
-      const nearW = Math.min(width * 0.72, 460)
+      const nearW = Math.min(width * 0.72, height * 0.6, 460)
       const farW = nearW * 0.36
       const laneW = nearW + (farW - nearW) * Math.pow(t, 0.78)
       const sx = width / 2 + (wx / (LANE_HALF_W * 2)) * laneW
@@ -670,7 +673,7 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
     const brPx = Math.max(8, world.ball.radius * bp.scale)
     c.fillStyle = SKIN_COLORS[skin].base
     c.beginPath()
-    c.arc(bp.sx, bp.sy - brPx * 0.4, brPx, 0, Math.PI * 2)
+    c.arc(bp.sx, bp.sy - brPx, brPx, 0, Math.PI * 2)
     c.fill()
     c.strokeStyle = '#ffffff'
     c.lineWidth = 2
@@ -691,7 +694,7 @@ export function createBowlingRenderer(canvas: HTMLCanvasElement, initialSkin: Ba
 
     // 动态跟随镜头
     const followZ = world.ball.launched ? Math.min(6.4, Math.max(0, world.ball.z - 1.2)) : 0
-    const targetCamZ = 2.55 - followZ * 0.78
+    const targetCamZ = 3.55 - followZ * 0.78
     const targetCamY = 2.05 - followZ * 0.07
     const targetCamX = world.ball.launched ? world.ball.x * 0.35 : aim.x * 0.35
     const lerp = Math.min(1, dt * 7)

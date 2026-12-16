@@ -113,3 +113,19 @@ test('physics: standard mode steep angled throw enters gutter without knocking p
   assert.equal(entered, true)
   assert.equal(fallenPinIds(world).length, 0)
 })
+
+test('clearing after a miss counts as a spare, including bonus rolls and legacy saves', () => {
+  for (const level of [1, 2]) {
+    const { pins, frames } = B.configFor(level)
+    const play = (rolls) => rolls.reduce((s, n) => B.applyRoll(s, n).state, B.createGame(level))
+    const result = B.applyRoll(play([0]), pins)
+    assert.equal(result.event, 'spare')
+    assert.equal(result.state.spares, 1)
+    assert.equal(result.state.strikes, 0)
+    const old = { ...result.state, strikes: 1, spares: 0, streak: 1, maxStreak: 1 }
+    assert.deepEqual(B.deserialize(B.serialize(old)), result.state)
+    const prefix = Array(frames - 1).fill(pins)
+    assert.equal(B.applyRoll(play([...prefix, pins, 0]), pins).event, 'spare')
+    assert.equal(B.applyRoll(play([...prefix, 0, pins]), pins).event, 'strike')
+  }
+})

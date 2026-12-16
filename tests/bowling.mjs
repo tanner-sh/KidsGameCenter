@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { fixture } from './fixture.mjs'
@@ -33,6 +34,31 @@ try {
   await page.getByText('护栏已开启', { exact: true }).waitFor()
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
 
+  // 检查横屏实际画面，星云紫球体应位于投球按钮上方的球道中央。
+  const canvas = await page.locator('.lane-canvas').boundingBox()
+  const dock = await page.locator('.bottom-dock').boundingBox()
+  const pixels = await sharp(await page.screenshot())
+    .extract({
+      left: Math.floor(canvas.width / 2) - 18,
+      top: Math.ceil(canvas.y + canvas.height * 0.68),
+      width: 36,
+      height: Math.floor(dock.y - canvas.y - canvas.height * 0.68),
+    })
+    .removeAlpha()
+    .raw()
+    .toBuffer()
+  let purple = 0
+  for (let i = 0; i < pixels.length; i += 3) {
+    const [r, g, b] = pixels.subarray(i, i + 3)
+    if (r > 70 && r > g * 1.5 && b > r * 1.2) purple++
+  }
+  assert.ok(purple > 500, '发球区应能看到星云紫球体')
+  await page.getByLabel('暂停', { exact: true }).click()
+  await page.locator('.veil h2').click()
+  await page.keyboard.press('Space')
+  await page.getByRole('button', { name: '继续玩' }).click()
+  assert.ok(await page.locator('.throw-btn').isEnabled())
+
   // 触发一次投球，等待计分更新与自动存档
   await page.getByRole('button', { name: /向上划球/ }).click()
   await page.getByText(/第 1\/5 轮 · 第 2 投|第 2\/5 轮 · 第 1 投/).waitFor({ timeout: 12000 })
@@ -59,7 +85,13 @@ try {
 
   await page.getByRole('button', { name: '定方向！' }).click()
   await page.getByRole('button', { name: '发射投球！' }).click()
-  await page.waitForTimeout(1600)
+  await page.getByText(/第 1\/10 轮 · 第 2 投|第 2\/10 轮 · 第 1 投/).waitFor({ timeout: 12000 })
+  await page.getByLabel('回到大厅', { exact: true }).first().click()
+  await page.getByRole('button', { name: /进入霓虹球道/ }).click()
+  await page.getByRole('button', { name: /继续上次星际挑战.*萌芽球道.*已投 1 球/ }).waitFor()
+  await page.getByRole('button', { name: /标准球道/ }).click()
+  await page.getByRole('button', { name: /继续上次星际挑战.*标准球道.*已投 1 球/ }).click()
+  await page.getByText(/第 1\/10 轮 · 第 2 投|第 2\/10 轮 · 第 1 投/).waitFor()
 
   assert.deepEqual(errors, [])
   console.log('Neon Space Bowling sprout/standard, swipe/tap, WebGL fallback, autosave/resume and layout OK')

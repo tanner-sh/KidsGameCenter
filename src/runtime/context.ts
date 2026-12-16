@@ -86,6 +86,7 @@ export function context(game: Game, difficulty: number) {
     input: pointers,
     assets: library,
     storage: storage(game, difficulty, signal),
+    storageForLevel: (level: number) => storage(game, level, signal),
     achievements: {
       emit(label: string) {
         if (!signal.aborted && game.achievements.includes(label)) badge(label)

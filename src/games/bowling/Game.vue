@@ -38,8 +38,12 @@ const skin = ref<BallSkin>('cyan')
 const control = ref<'swipe' | 'tap'>('swipe')
 
 const state = ref<BowlingState>(B.createGame(level.value))
-const savedState = ref<BowlingState | null>(null)
-const bestScore = ref<number>(0)
+const stores = [game.storageForLevel(1), game.storageForLevel(2)]
+const store = computed(() => stores[level.value - 1])
+const saves = ref<(BowlingState | null)[]>([null, null])
+const savedState = computed(() => saves.value[level.value - 1])
+const bestScores = ref(stores.map((s) => s.read<number>('best') || 0))
+const bestScore = computed(() => bestScores.value[level.value - 1])
 const isNewRecord = ref(false)
 
 // 阶段：ready(待投) / tapPower(两步轻点蓄力中) / rolling(球滚动) / pauseAfterRoll(结算停顿)
@@ -77,13 +81,23 @@ const SKIN_OPTIONS: { id: BallSkin; name: string; color: string }[] = [
 ]
 
 async function loadSaved() {
-  bestScore.value = game.storage.read<number>('best') || 0
-  try {
-    const raw = await game.storage.load<unknown>('progress')
-    const parsed = typeof raw === 'string' ? B.deserialize(raw) : raw ? B.deserialize(JSON.stringify(raw)) : null
-    savedState.value = parsed && !parsed.done && parsed.rolls.length > 0 ? parsed : null
-  } catch {
-    savedState.value = null
+  const raw = await Promise.all(stores.map((s) => s.load<unknown>('progress')))
+  const parsed = raw.map((data) => B.deserialize(typeof data === 'string' ? data : JSON.stringify(data)))
+  for (const [i, saved] of parsed.entries()) {
+    if (!saved || saved.done || !saved.rolls.length) continue
+    const target = saved.level - 1
+    // 旧版可能将进度写到默认难度。优先保留正确槽位的记录。
+    if (target !== i && parsed[target]?.level === saved.level) continue
+    saves.value[target] = saved
+  }
+  // 写入并确认成功后再清除错位副本，避免存储失败时丢失进度。
+  for (const [i, saved] of saves.value.entries()) {
+    if (!saved || parsed[i]?.level === saved.level) continue
+    await stores[i].save('progress', saved)
+    const copy = await stores[i].load('progress')
+    if (!saves.value[1 - i] && JSON.stringify(copy) === JSON.stringify(saved)) {
+      await stores[1 - i].save('progress', null)
+    }
   }
 }
 
@@ -182,30 +196,30 @@ function handleRollSettled() {
 
   // 自动存档与高分同步
   if (state.value.done) {
-    void game.storage.save('progress', null)
+    void store.value.save('progress', null)
     const finalScore = res.board.total
-    const prevBest = game.storage.read<number>('best') || 0
+    const prevBest = store.value.read<number>('best') || 0
     isNewRecord.value = finalScore > prevBest
     if (finalScore > prevBest) {
-      bestScore.value = finalScore
-      void game.storage.submitScore(finalScore)
+      bestScores.value[level.value - 1] = finalScore
+      void store.value.submitScore(finalScore)
     }
-    const prevStrikes = game.storage.read<number>('strikesbest') || 0
+    const prevStrikes = store.value.read<number>('strikesbest') || 0
     if (state.value.strikes > prevStrikes) {
-      void game.storage.save('strikesbest', state.value.strikes)
+      void store.value.save('strikesbest', state.value.strikes)
     }
     if ((state.value.level === 1 && finalScore >= 45) || (state.value.level === 2 && finalScore >= 100)) {
       game.achievements.emit('银河高手')
     }
-    savedState.value = null
+    saves.value[level.value - 1] = null
     nextRollTimer?.()
     nextRollTimer = game.clock.delay(() => {
       finishSfx(isNewRecord.value)
       screen.value = 'result'
     }, 1500)
   } else {
-    void game.storage.save('progress', state.value)
-    savedState.value = state.value
+    void store.value.save('progress', state.value)
+    saves.value[level.value - 1] = state.value
     nextRollTimer?.()
     nextRollTimer = game.clock.delay(() => {
       resetWorldForCurrentTurn()
@@ -297,7 +311,8 @@ function toggleControl() {
 }
 
 function onKeyDown(ev: KeyboardEvent) {
-  if (screen.value !== 'play') return
+  if (!game.active || props.paused || screen.value !== 'play') return
+  if (ev.target instanceof HTMLElement && ev.target.closest('button, input, select, textarea')) return
   if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') {
     ev.preventDefault()
     nudgePosition(-1)
@@ -306,7 +321,7 @@ function onKeyDown(ev: KeyboardEvent) {
     nudgePosition(1)
   } else if (ev.key === ' ' || ev.key === 'Enter') {
     ev.preventDefault()
-    handleTapAction()
+    if (!ev.repeat) handleTapAction()
   }
 }
 
@@ -325,7 +340,7 @@ watch(
 )
 
 onMounted(() => {
-  loadSaved()
+  game.defer(loadSaved().catch(() => undefined))
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('resize', handleResize)
 
@@ -742,6 +757,7 @@ onBeforeUnmount(() => {
 }
 
 .play-screen {
+  container-type: size;
   position: relative;
   width: 100%;
   height: 100%;
@@ -965,6 +981,31 @@ onBeforeUnmount(() => {
 .pop-leave-to {
   opacity: 0;
   transform: translate(-50%, -62%) scale(0.9);
+}
+
+/* 手机横屏时将操作区移到球道右侧。 */
+@container (height < 480px) and (width >= 560px) {
+  .bottom-dock {
+    left: auto;
+    width: min(28%, 210px);
+  }
+  .dock-row {
+    flex-wrap: wrap;
+  }
+  .throw-btn {
+    order: -1;
+    flex-basis: 100%;
+    padding: 0 6px;
+  }
+  .status-bar {
+    align-self: flex-start;
+    flex-direction: column;
+  }
+  .callout {
+    top: 60%;
+    font-size: 15px;
+    padding: 6px 12px;
+  }
 }
 
 @media (max-width: 520px) {
