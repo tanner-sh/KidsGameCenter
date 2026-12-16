@@ -42,7 +42,7 @@ try {
       return start.apply(this, args)
     }
   })
-  await page.locator('.tile').tap()
+  await page.getByRole('button', { name: '触屏切切' }).tap()
   await page.waitForFunction(() => window.voices.some((n) => n > 2.7 && n < 3))
   await page.waitForSelector('.game-host[data-engine="three"]')
   const r = await page.locator('.effect').boundingBox()
@@ -50,7 +50,7 @@ try {
   await page.mouse.down()
   await page.mouse.move(r.width - 10, r.y + r.height / 2)
   await page.mouse.up()
-  await page.getByText('⭐ 80 分').waitFor()
+  await page.getByText('⭐ 100 分').waitFor()
   await page.getByText('59 秒').waitFor()
   await label('暂停').tap()
   await page.getByText('继续玩').tap()

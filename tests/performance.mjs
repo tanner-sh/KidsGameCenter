@@ -48,7 +48,7 @@ try {
       await page.mouse.down()
       const before = Date.now()
       await page.mouse.move(980, r.y + r.height / 2)
-      await page.waitForFunction(() => document.querySelector('.hud b')?.innerText.includes('80'))
+      await page.waitForFunction(() => document.querySelector('.hud b')?.innerText === '⭐ 100 分')
       latency.push(Date.now() - before)
       await page.mouse.up()
       await page.waitForTimeout(3200)

@@ -60,7 +60,7 @@ try {
     await page.mouse.down()
     await page.mouse.move(r.width - 10, r.y + r.height / 2)
     await page.mouse.up()
-    await page.getByText('⭐ 80 分', { exact: true }).waitFor()
+    await page.getByText('⭐ 100 分', { exact: true }).waitFor()
   }
   await swipe()
   await click('暂停')
@@ -99,7 +99,7 @@ try {
   await page.context().setOffline(false)
   await page.waitForFunction(async () => {
     const r = await fetch('/api/play', { method: 'POST', headers: { 'X-Forest': '1' }, body: '{}' })
-    return (await r.json()).saves?.some((s) => s.slot === 'fruit-1-best' && s.value === '80')
+    return (await r.json()).saves?.some((s) => s.slot === 'fruit-1-best' && s.value === '100')
   })
   assert.deepEqual(errors, [])
   console.log('offline launch, pause, restart, reconnect and score upload OK')
