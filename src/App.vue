@@ -15,6 +15,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Rocket,
 } from '@lucide/vue'
 import GameHost from './runtime/GameHost.vue'
 
@@ -22,7 +23,7 @@ import Animal from './Animal.vue'
 import OrchardMenu from './OrchardMenu.vue'
 
 import { silence, sound, note, speak, voice, toggleVoice } from './sdk/audio'
-import { compatible, games, type Game } from './core/registry'
+import { compatible, games, byId, type Game } from './core/registry'
 import { sync, save, resetRound } from './core/sync'
 import {
   profile as p,
@@ -68,7 +69,9 @@ const current = ref<Game>(),
   timed = ref(false),
   round = ref(0)
 const fruit = games[0]
+const ludo = byId.get('ludo')
 const available = computed(() => allowed(fruit.id))
+const ludoAvailable = computed(() => !!ludo && allowed(ludo.id))
 import { provide } from 'vue'
 import { optionsKey } from './games/fruit/options'
 provide(optionsKey, { gesture, timed, home })
@@ -116,9 +119,8 @@ function toggleSound() {
   silence()
   note()
 }
-function start(air = false) {
-  const g = fruit
-  if (!available.value || (air && !p.camera)) return
+function openGame(g: Game, air = false) {
+  if (!allowed(g.id) || (air && !p.camera)) return
   gesture.value = air
   if (locked.value) return
   if (gameLimit(g.id) <= 0) {
@@ -146,7 +148,10 @@ function start(air = false) {
   paused.value = false
   error.value = false
   note()
-  if (!air) speak('touch')
+  if (g.id === 'fruit' && !air) speak('touch')
+}
+function start(air = false) {
+  openGame(fruit, air)
 }
 function home() {
   current.value = undefined
@@ -262,7 +267,14 @@ onMounted(() => {
             }}{{ timed ? '最后 10 秒，水果加倍！' : '慢慢玩，漏掉水果也没关系' }}
           </p>
         </template>
-        <p v-else>游戏暂未开放</p>
+        <p v-else-if="!ludoAvailable">游戏暂未开放</p>
+        <button
+          v-if="ludo && ludoAvailable"
+          class="tile space-entry"
+          @click="openGame(ludo)"
+        >
+          <Rocket />太空飞行棋
+        </button>
         <button class="notice" v-if="message" @click="message = ''">{{ message }} ×</button>
       </section>
     </main>
@@ -270,7 +282,7 @@ onMounted(() => {
   <div v-else class="game" :style="{ background: current.bg }" @contextmenu.prevent>
     <header>
       <button class="circle" aria-label="回到大厅" @click="home"><House /></button>
-      <h2>{{ timed ? '60 秒挑战' : '欢乐果园' }}</h2>
+      <h2>{{ current.id === 'fruit' ? (timed ? '60 秒挑战' : '欢乐果园') : current.name }}</h2>
       <button
         class="circle"
         aria-label="语音"
@@ -474,6 +486,20 @@ h1 span {
     0 0.17em #3a2588,
     0 0.4em 0.5em #45226833,
     inset 0 0.09em #ffffff66;
+}
+.space-entry {
+  margin-top: 0.4em;
+  color: #fff9e6;
+  font-size: clamp(16px, 3.2vmin, 30px);
+  gap: 0.4em;
+  border-radius: 999px;
+  padding: 0.52em 1.2em;
+  background: linear-gradient(135deg, #273c8a, #131c4a);
+  box-shadow:
+    0 0.16em #0b102d,
+    0 0.35em 0.6em #0b102d55,
+    inset 0 0.08em #7da2ff66;
+  border: 0.1em solid #ffd147;
 }
 .intro p {
   color: #144e3d;

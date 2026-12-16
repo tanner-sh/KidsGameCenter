@@ -19,7 +19,9 @@ export async function slotValue(p: Child, slot: string) {
   const key = keyFor(p.id, slot)
   if (slot === 'skills' && localStorage[key]) {
     return JSON.stringify(
-      JSON.parse(localStorage[key]).filter((k: string) => games[0].achievements.includes(k)),
+      JSON.parse(localStorage[key]).filter((k: string) =>
+        games.some((g) => g.achievements.includes(k)),
+      ),
     )
   }
   if (!large(slot)) return localStorage.getItem(key)

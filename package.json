@@ -12,6 +12,7 @@
     "test:accounts": "node tests/accounts.mjs",
     "test:entry": "node tests/entry.mjs",
     "test:runtime": "node tests/runtime.mjs",
+    "test:ludo": "node tests/ludo.mjs",
     "test:perf": "node tests/performance.mjs"
   },
   "dependencies": {

@@ -1,0 +1,363 @@
+// 太空飞行棋规则引擎：纯函数、可序列化、可注入随机种子。
+// 浏览器单机、同屏、联机服务端共用同一份规则。
+//
+// 位置编码（每架飞机，相对于自己的颜色）：
+//   -1        停机坪（未起飞）
+//   0..51     外圈，0 为起飞点，51 为绕圈结束、转入回家跑道前的最后一格
+//   52..56    回家跑道（5 格）
+//   57        终点（已到家）
+export const HANGAR = -1
+export const GOAL = 57
+export const RING = 52
+export const LANE = 52
+export const COLORS = ['red', 'yellow', 'blue', 'green']
+export const FLIGHT_FROM = 16
+export const FLIGHT_TO = 28
+
+// 各难度：1 = 小星星（3–5 岁），2 = 小飞侠（6 岁以上）
+export const LEVELS = {
+  1: { planes: 2, takeoff: [1, 2, 3, 4, 5, 6], bounce: false, stack: false, triple: false },
+  2: { planes: 4, takeoff: [6], bounce: true, stack: true, triple: true },
+}
+
+export function mulberry32(a) {
+  return () => {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+// 状态内保存随机数状态，保证可重放、可存档
+function nextRandom(s) {
+  s.seed = (s.seed + 0x6d2b79f5) | 0
+  let t = Math.imul(s.seed ^ (s.seed >>> 15), 1 | s.seed)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').slice(0, n)
+
+/**
+ * @param {{level?:number, mode?:'race'|'coop', seed?:number,
+ *   players:{name?:string, avatar?:string, ai?:number, color?:number}[]}} o
+ */
+export function create(o) {
+  const level = LEVELS[o.level] ? o.level : 1
+  const cfg = LEVELS[level]
+  const list = o.players.slice(0, 4)
+  if (list.length < 1) throw Error('至少需要一名玩家')
+  // 两人对局放在对角，三四人依次入座
+  const seats = list.length === 2 ? [0, 2] : [0, 1, 2, 3]
+  const used = new Set()
+  const players = list.map((p, i) => {
+    let color = Number.isInteger(p.color) && p.color >= 0 && p.color < 4 && !used.has(p.color) ? p.color : seats[i]
+    if (used.has(color)) color = [0, 1, 2, 3].find((c) => !used.has(c))
+    used.add(color)
+    return {
+      color,
+      name: clean(p.name, 12) || '小飞侠',
+      avatar: clean(p.avatar, 12) || 'fox',
+      ai: [0, 1, 2, 3].includes(p.ai) ? p.ai : 0,
+      pos: Array.from({ length: cfg.planes }, () => HANGAR),
+      rank: 0,
+      stuck: 0,
+    }
+  })
+  return {
+    version: 1,
+    level,
+    mode: o.mode === 'coop' ? 'coop' : 'race',
+    seed: Number.isInteger(o.seed) ? o.seed : Math.floor(Math.random() * 2 ** 31),
+    players,
+    turn: 0,
+    roll: 0,
+    sixes: 0,
+    phase: 'roll', // roll 等待掷骰 | move 等待选飞机 | done
+    finished: 0,
+    captures: 0,
+    moves: 0,
+    result: null,
+  }
+}
+
+export const clone = (s) => JSON.parse(JSON.stringify(s))
+export const config = (s) => LEVELS[s.level]
+
+// 外圈相对位置 -> 绝对格（0..51）
+export const absolute = (color, pos) => (13 * color + pos) % RING
+export const isSafe = (abs) => abs % 13 === 0
+
+// 一次落点后的跳格 / 飞跃：返回 [最终位置, 事件]
+function landing(pos) {
+  if (pos === FLIGHT_FROM) return [FLIGHT_TO, 'fly']
+  if (pos >= 4 && pos <= 44 && pos % 4 === 0) return [pos + 4, 'jump']
+  return [pos, null]
+}
+
+// 不考虑落点效果，单纯前进 n 格得到的位置；越界处理由难度决定
+export function advance(level, pos, n) {
+  if (pos === HANGAR) return 0
+  let to = pos + n
+  if (to > GOAL) to = LEVELS[level].bounce ? 2 * GOAL - to : GOAL
+  return to
+}
+
+export function legalMoves(s) {
+  if (s.phase !== 'move') return []
+  const p = s.players[s.turn],
+    cfg = LEVELS[s.level],
+    out = []
+  p.pos.forEach((pos, i) => {
+    if (pos === GOAL) return
+    if (pos === HANGAR) {
+      if (cfg.takeoff.includes(s.roll)) out.push(i)
+      return
+    }
+    // 精确到家：不能折返出界时也允许（bounce 会反弹），所以总是合法
+    out.push(i)
+  })
+  return out
+}
+
+// 同格同色飞机互相保护（高难度）
+function protectedAt(s, owner, abs) {
+  if (!LEVELS[s.level].stack) return false
+  let n = 0
+  for (const pos of owner.pos) if (pos >= 0 && pos < RING && absolute(owner.color, pos) === abs) n++
+  return n >= 2
+}
+
+function finishCheck(s, ev) {
+  if (s.mode === 'coop') {
+    if (s.players.every((p) => p.pos.every((x) => x === GOAL))) {
+      s.phase = 'done'
+      s.result = { coop: true, order: s.players.map((_, i) => i) }
+      ev.push({ t: 'win', coop: true })
+    }
+    return
+  }
+  s.players.forEach((p, i) => {
+    if (!p.rank && p.pos.every((x) => x === GOAL)) {
+      p.rank = ++s.finished
+      ev.push({ t: 'rank', p: i, rank: p.rank })
+    }
+  })
+  const left = s.players.filter((p) => !p.rank)
+  if (left.length <= (s.players.length > 1 ? 1 : 0)) {
+    for (const p of left) p.rank = ++s.finished
+    s.phase = 'done'
+    s.result = { order: s.players.map((p, i) => [p.rank, i]).sort((a, b) => a[0] - b[0]).map((x) => x[1]) }
+    ev.push({ t: 'win', p: s.result.order[0] })
+  }
+}
+
+function nextTurn(s, ev, again) {
+  s.roll = 0
+  s.phase = 'roll'
+  if (again) {
+    ev.push({ t: 'again', p: s.turn })
+    return
+  }
+  s.sixes = 0
+  const n = s.players.length
+  for (let k = 1; k <= n; k++) {
+    const j = (s.turn + k) % n
+    if (s.mode === 'coop' || !s.players[j].rank) {
+      s.turn = j
+      return
+    }
+  }
+}
+
+export function rollDice(s, forced) {
+  if (s.phase !== 'roll') throw Error('现在不能掷骰子')
+  const ev = [],
+    p = s.players[s.turn],
+    cfg = LEVELS[s.level]
+  let n = forced ?? 1 + Math.floor(nextRandom(s) * 6)
+  // 保底：连续三次动不了，下一次必出能起飞的点数
+  if (forced === undefined && p.stuck >= 3 && p.pos.every((x) => x === HANGAR || x === GOAL)) {
+    n = cfg.takeoff[cfg.takeoff.length - 1]
+  }
+  s.roll = n
+  ev.push({ t: 'roll', p: s.turn, n })
+  if (n === 6) s.sixes++
+  if (cfg.triple && s.sixes >= 3) {
+    ev.push({ t: 'triple', p: s.turn })
+    nextTurn(s, ev, false)
+    return ev
+  }
+  s.phase = 'move'
+  const moves = legalMoves(s)
+  if (!moves.length) {
+    p.stuck++
+    ev.push({ t: 'pass', p: s.turn })
+    nextTurn(s, ev, false)
+  } else p.stuck = 0
+  return ev
+}
+
+export function move(s, i) {
+  if (s.phase !== 'move') throw Error('现在不能走棋')
+  if (!legalMoves(s).includes(i)) throw Error('这架飞机不能走')
+  const ev = [],
+    me = s.turn,
+    p = s.players[me],
+    cfg = LEVELS[s.level]
+  const from = p.pos[i]
+  let again = s.roll === 6
+  s.moves++
+  if (from === HANGAR) {
+    p.pos[i] = 0
+    ev.push({ t: 'takeoff', p: me, i })
+  } else {
+    let to = advance(s.level, from, s.roll)
+    ev.push({ t: 'step', p: me, i, from, to, bounce: from + s.roll > GOAL && cfg.bounce })
+    p.pos[i] = to
+    if (to < RING) {
+      const [final, kind] = landing(to)
+      if (kind) {
+        ev.push({ t: kind, p: me, i, from: to, to: final })
+        p.pos[i] = final
+        // 飞跃落点若恰好又是同色格，再跳一次
+        if (kind === 'fly') {
+          const [again2, k2] = landing(final)
+          if (k2 === 'jump') {
+            ev.push({ t: 'jump', p: me, i, from: final, to: again2 })
+            p.pos[i] = again2
+          }
+        }
+      }
+    }
+  }
+  const pos = p.pos[i]
+  if (pos === GOAL) {
+    ev.push({ t: 'goal', p: me, i })
+    again = true
+  } else if (pos >= 0 && pos < RING && s.mode === 'race') {
+    // 撞机：落点不是安全格时，对手飞机回停机坪（高难度下被叠子保护则自己回家）
+    const abs = absolute(p.color, pos)
+    if (!isSafe(abs)) {
+      const victims = []
+      s.players.forEach((q, qi) => {
+        if (qi === me) return
+        q.pos.forEach((x, k) => {
+          if (x >= 0 && x < RING && absolute(q.color, x) === abs) victims.push([qi, k])
+        })
+      })
+      if (victims.length) {
+        const blocked = victims.some(([qi]) => protectedAt(s, s.players[qi], abs))
+        if (blocked) {
+          p.pos[i] = HANGAR
+          ev.push({ t: 'bounced', p: me, i })
+        } else {
+          for (const [qi, k] of victims) {
+            s.players[qi].pos[k] = HANGAR
+            ev.push({ t: 'capture', p: me, i, victim: qi, k, at: abs })
+            s.captures++
+          }
+        }
+      }
+    }
+  }
+  finishCheck(s, ev)
+  if (s.phase !== 'done') nextTurn(s, ev, again)
+  return ev
+}
+
+export const progress = (s, pi) => s.players[pi].pos.reduce((a, x) => a + Math.max(0, x + 1), 0)
+
+// 电脑决策：ai 1 = 笨笨（多半随机），2 = 普通，3 = 聪明
+export function aiPick(s, rnd = Math.random) {
+  const moves = legalMoves(s)
+  if (moves.length < 2) return moves[0]
+  const level = s.players[s.turn].ai || 2
+  if (rnd() < [0, 0.7, 0.25, 0][level]) return moves[Math.floor(rnd() * moves.length)]
+  let best = moves[0],
+    top = -Infinity
+  for (const i of moves) {
+    const trial = clone(s)
+    const before = trial.players[trial.turn].pos[i]
+    const me = trial.turn
+    const ev = move(trial, i)
+    let score = trial.players[me].pos[i] - before + rnd() * 0.5
+    for (const e of ev) {
+      if (e.t === 'goal') score += 40
+      if (e.t === 'capture') score += 30 * (trial.players[e.victim].pos.length ? 1 : 0)
+      if (e.t === 'bounced') score -= 30
+      if (e.t === 'takeoff') score += 12
+      if (e.t === 'jump' || e.t === 'fly') score += 4
+    }
+    if (trial.players[me].pos[i] === 0) score += 1
+    // 避免停在对手身后六格以内的危险处
+    const pos = trial.players[me].pos[i]
+    if (pos >= 0 && pos < RING && !isSafe(absolute(trial.players[me].color, pos))) {
+      const abs = absolute(trial.players[me].color, pos)
+      for (const [qi, q] of trial.players.entries())
+        if (qi !== me)
+          for (const x of q.pos)
+            if (x >= 0 && x < RING) {
+              const d = (abs - absolute(q.color, x) + RING) % RING
+              if (d >= 1 && d <= 6) score -= 3
+            }
+    }
+    if (score > top) ((top = score), (best = i))
+  }
+  return best
+}
+
+// 服务端 / 本地共用：自动完成一步（电脑或托管）
+export function autoStep(s, rnd = Math.random) {
+  if (s.phase === 'roll') return rollDice(s)
+  if (s.phase === 'move') return move(s, aiPick(s, rnd))
+  return []
+}
+
+// 校验从存档 / 网络收到的状态，避免异常数据让界面崩溃
+export function valid(s) {
+  try {
+    if (!s || s.version !== 1 || !LEVELS[s.level]) return false
+    const n = LEVELS[s.level].planes
+    if (!Array.isArray(s.players) || s.players.length < 1 || s.players.length > 4) return false
+    if (!(s.turn >= 0 && s.turn < s.players.length)) return false
+    if (!['roll', 'move', 'done'].includes(s.phase)) return false
+    return s.players.every(
+      (p) =>
+        Array.isArray(p.pos) &&
+        p.pos.length === n &&
+        p.pos.every((x) => Number.isInteger(x) && x >= -1 && x <= GOAL) &&
+        COLORS[p.color],
+    )
+  } catch {
+    return false
+  }
+}
+
+// ---------- 棋盘几何（14×14 方格，外圈在周边，四条回家跑道通向中心） ----------
+export function ringCell(abs) {
+  const k = ((abs % RING) + RING) % RING
+  if (k < 7) return [7 + k, 0]
+  if (k < 20) return [13, k - 6]
+  if (k < 33) return [13 - (k - 19), 13]
+  if (k < 46) return [0, 13 - (k - 32)]
+  return [k - 45, 0]
+}
+const rot = (c, [x, y]) => {
+  for (let i = 0; i < c; i++) [x, y] = [13 - y, x]
+  return [x, y]
+}
+// 每架飞机在棋盘上的格子坐标（浮点，单位为格）
+export function cellOf(color, pos, slot = 0) {
+  if (pos === HANGAR) {
+    const [x, y] = rot(color, [2 + (slot % 2) * 1.5, 2 + Math.floor(slot / 2) * 1.5])
+    return [x, y]
+  }
+  if (pos < RING) return ringCell(absolute(color, pos))
+  if (pos < GOAL) return rot(color, [6, pos - RING + 1])
+  return rot(color, [6, 6])
+}
+export const laneCells = (color) => Array.from({ length: 5 }, (_, i) => rot(color, [6, i + 1]))
+export const goalCell = (color) => rot(color, [6, 6])
+export const homeSpots = (color, n) => Array.from({ length: n }, (_, i) => cellOf(color, HANGAR, i))

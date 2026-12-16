@@ -4,12 +4,15 @@ import { extname, resolve } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { context, auth, check } from './backend/auth.mjs'
 import { player, manage } from './backend/family.mjs'
+import { ludo } from './backend/ludo.mjs'
 import { maintain } from './backend/store.mjs'
 const root = resolve('dist')
 const ws = new WebSocketServer({ noServer: true, maxPayload: 256 })
 function push(target) {
+  const custom = target.startsWith('ludo:')
   for (const s of ws.clients)
-    if (s.readyState === 1 && (target === 'all' || s.role === target)) s.send('refresh')
+    if (s.readyState === 1 && (custom ? s.role === 'player' : target === 'all' || s.role === target))
+      s.send(custom ? target : 'refresh')
 }
 async function api(req, res, path) {
   res.setHeader('Content-Type', 'application/json')
@@ -26,9 +29,12 @@ async function api(req, res, path) {
     const b = JSON.parse(Buffer.concat(parts).toString())
     const c = context(req, res)
     const op = path.slice(5)
-    const result = ['control', 'play', 'claim', 'choose', 'leave', 'buy', 'list'].includes(op)
-      ? player(op, b, c, push)
-      : ((await auth(op, b, c)) ?? manage(op, b, c, push))
+    const result =
+      op === 'ludo'
+        ? ludo(b, c, push)
+        : ['control', 'play', 'claim', 'choose', 'leave', 'buy', 'list'].includes(op)
+          ? player(op, b, c, push)
+          : ((await auth(op, b, c)) ?? manage(op, b, c, push))
     res.end(JSON.stringify(result))
   } catch (e) {
     res.statusCode = e.status || 400

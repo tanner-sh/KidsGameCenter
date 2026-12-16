@@ -1,0 +1,29 @@
+{
+  "id": "ludo",
+  "name": "太空飞行棋",
+  "kind": "ludo",
+  "category": "益智玩",
+  "bg": "#0b1026",
+  "hint": "掷骰子，开小飞船回太空站",
+  "order": 1,
+  "version": "1.0.0",
+  "engine": "vue",
+  "age": 3,
+  "orientation": "any",
+  "input": ["touch", "mouse", "keyboard"],
+  "difficulty": [1, 2],
+  "offline": true,
+  "multiplayer": true,
+  "achievements": ["星际起航", "虫洞跃迁", "星际首胜", "太空合作", "星际常胜"],
+  "schemaVersion": 1,
+  "slots": {
+    "progress": "json",
+    "best": "max",
+    "winsbest": "max",
+    "coopbest": "max"
+  },
+  "performance": {
+    "targetFPS": 60,
+    "fallbackFPS": 30
+  }
+}

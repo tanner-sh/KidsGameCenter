@@ -19,7 +19,11 @@ export function live(parent: boolean, refresh: () => void) {
         '/api/live' +
         (parent ? '-parent' : ''),
     )
-    ws.onmessage = refresh
+    ws.onmessage = (e) => {
+      if (e.data === 'refresh') refresh()
+      else if (typeof e.data === 'string')
+        window.dispatchEvent(new CustomEvent('forest-ws', { detail: e.data }))
+    }
   }
   connect()
   return connect

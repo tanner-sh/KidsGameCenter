@@ -1,0 +1,1382 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { Rocket, Users, HeartHandshake, Wifi, Sparkles, Play, RotateCcw, Plus, X } from '@lucide/vue'
+import { useGame, type PlayProps } from '../../sdk'
+import { profile, offline } from '../../core/profile'
+import { request } from '../../client'
+import Animal from '../../Animal.vue'
+import Board, { PALETTE, type PlayerView } from './Board.vue'
+import Dice from './Dice.vue'
+import * as L from '../../../shared/ludo.mjs'
+import {
+  diceTick,
+  diceLand,
+  takeoffSfx,
+  hopSfx,
+  boostSfx,
+  bumpSfx,
+  goalSfx,
+  winSfx,
+  tapSfx,
+  say,
+  stopSay,
+} from './sfx'
+
+type LudoState = {
+  version: number
+  level: number
+  mode: 'race' | 'coop'
+  seed: number
+  players: {
+    color: number
+    name: string
+    avatar: string
+    ai: number
+    pos: number[]
+    rank: number
+    stuck: number
+  }[]
+  turn: number
+  roll: number
+  sixes: number
+  phase: 'roll' | 'move' | 'done'
+  finished: number
+  captures: number
+  moves: number
+  result: { coop?: boolean; order: number[] } | null
+}
+type RoomView = {
+  code: string
+  host: boolean
+  level: number
+  mode: 'race' | 'coop'
+  status: 'waiting' | 'playing'
+  seq: number
+  events: any[]
+  members: { index: number; name: string; avatar: string; ai: number; mine: boolean }[]
+  mySeats: number[]
+  state: LudoState | null
+}
+
+const game = useGame()
+const props = defineProps<PlayProps>()
+
+const screen = ref<'setup' | 'room' | 'play'>('setup')
+const playType = ref<'solo' | 'local' | 'coop' | 'online'>('solo')
+const level = ref<number>(props.level === 2 ? 2 : 1)
+const count = ref<number>(2)
+const joinCode = ref('')
+const err = ref('')
+
+// 存档恢复
+const savedState = ref<LudoState | null>(null)
+
+// 对局状态
+const state = ref<LudoState | null>(null)
+const displayPlayers = ref<PlayerView[]>([])
+const diceFace = ref(6)
+const rolling = ref(false)
+const animating = ref(false)
+const nudge = ref(false)
+const banner = ref('点骰子，出发去太空站！')
+const bumping = ref<string | null>(null)
+const boosting = ref<string | null>(null)
+const achievedWin = ref(false)
+
+// 联机房间状态
+const room = ref<RoomView | null>(null)
+let lastSeq = 0
+let roomPoll: (() => void) | undefined
+let aiTimer: (() => void) | undefined
+let autoMoveTimer: (() => void) | undefined
+let idleTimer: (() => void) | undefined
+let alive = true
+
+const BOTS = [
+  { name: '太空熊', avatar: 'bear' },
+  { name: '月兔号', avatar: 'bunny' },
+  { name: '星际猫', avatar: 'cat' },
+  { name: '小熊猫', avatar: 'panda' },
+]
+const KIDS = [
+  { name: '小伙伴', avatar: 'bunny' },
+  { name: '星际兔', avatar: 'cat' },
+  { name: '太空熊', avatar: 'bear' },
+]
+
+const currentPlayer = computed(() => (state.value ? state.value.players[state.value.turn] : null))
+const currentColor = computed(() =>
+  currentPlayer.value ? PALETTE[currentPlayer.value.color].fill : '#ffd147',
+)
+const movable = computed(() => (state.value && !animating.value ? L.legalMoves(state.value) : []))
+const isMyTurn = computed(() => {
+  if (!state.value || state.value.phase === 'done' || animating.value) return false
+  const p = state.value.players[state.value.turn]
+  if (!p || p.ai > 0) return false
+  if (room.value) return room.value.mySeats.includes(state.value.turn)
+  return true
+})
+const canRoll = computed(() => isMyTurn.value && state.value?.phase === 'roll' && !rolling.value)
+const canPick = computed(() => isMyTurn.value && state.value?.phase === 'move' && movable.value.length > 0)
+
+function clearTimers() {
+  aiTimer?.()
+  aiTimer = undefined
+  autoMoveTimer?.()
+  autoMoveTimer = undefined
+  idleTimer?.()
+  idleTimer = undefined
+  nudge.value = false
+}
+
+function wait(ms: number) {
+  return new Promise<void>((resolve) => {
+    game.clock.delay(() => resolve(), ms)
+  })
+}
+
+function syncDisplay(s: LudoState) {
+  displayPlayers.value = s.players.map((p: any) => ({ ...p, pos: [...p.pos] }))
+}
+
+function setBanner(text: string, speakText?: string) {
+  banner.value = text
+  if (speakText) say(speakText)
+}
+
+function persist() {
+  if (room.value || !state.value) return
+  if (state.value.phase === 'done') {
+    savedState.value = null
+    void game.storage.save('progress', null)
+  } else {
+    void game.storage.save('progress', L.clone(state.value))
+  }
+}
+
+async function handleDone(s: LudoState) {
+  if (achievedWin.value) return
+  achievedWin.value = true
+  winSfx()
+  if (s.mode === 'coop') {
+    setBanner('太棒啦！全员一起回到太空站！', '太棒啦！大家一起回到太空站啦！')
+    game.achievements.emit('太空合作')
+    const prevCoop = (game.storage.read<number>('coopbest') || 0) + 1
+    void game.storage.save('coopbest', prevCoop)
+    void game.storage.submitScore(Math.max(100, 300 - s.moves))
+  } else {
+    const winnerIdx = s.result?.order?.[0] ?? 0
+    const winner = s.players[winnerIdx]
+    const iWon = room.value ? room.value.mySeats.includes(winnerIdx) : winner.ai === 0
+    setBanner(`${winner.name} 到达太空站啦！`, `${winner.name} 获胜啦，真棒！`)
+    if (iWon) {
+      game.achievements.emit('星际首胜')
+      const wins = (game.storage.read<number>('winsbest') || 0) + 1
+      void game.storage.save('winsbest', wins)
+      if (wins >= 3) game.achievements.emit('星际常胜')
+      void game.storage.submitScore(Math.max(100, 320 - s.moves))
+    } else {
+      void game.storage.submitScore(Math.max(50, 180 - s.moves))
+    }
+  }
+  persist()
+}
+
+// 逐步播放动画事件，让 3-5 岁孩子清晰看到每一步
+async function playEvents(prev: LudoState | null, next: LudoState, events: any[]) {
+  animating.value = true
+  clearTimers()
+  if (prev) syncDisplay(prev)
+  else syncDisplay(next)
+
+  const NUMS = ['', '一', '二', '三', '四', '五', '六']
+  for (const ev of events) {
+    if (!alive || game.signal.aborted) return
+    if (ev.t === 'roll') {
+      rolling.value = true
+      for (let i = 0; i < 6; i++) {
+        diceFace.value = 1 + ((i + ev.n) % 6)
+        diceTick()
+        await wait(65)
+      }
+      rolling.value = false
+      diceFace.value = ev.n
+      diceLand(ev.n)
+      const who = next.players[ev.p]?.name || ''
+      setBanner(`${who} 掷出了 ${ev.n}！`, NUMS[ev.n])
+      await wait(240)
+    } else if (ev.t === 'takeoff') {
+      takeoffSfx()
+      game.achievements.emit('星际起航')
+      if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = 0
+      setBanner('小飞船发射起飞咯！', '起飞咯')
+      await wait(320)
+    } else if (ev.t === 'step') {
+      const cur = displayPlayers.value[ev.p]
+      if (cur) {
+        const steps = ev.bounce ? L.GOAL - ev.from + (L.GOAL - ev.to) : Math.abs(ev.to - ev.from)
+        let pos = ev.from
+        let dir = 1
+        for (let k = 0; k < steps; k++) {
+          pos += dir
+          if (pos > L.GOAL) {
+            pos = L.GOAL - 1
+            dir = -1
+          }
+          cur.pos[ev.i] = pos
+          hopSfx(k)
+          await wait(165)
+        }
+        cur.pos[ev.i] = ev.to
+      }
+    } else if (ev.t === 'jump') {
+      boostSfx()
+      boosting.value = `${ev.p}-${ev.i}`
+      if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = ev.to
+      setBanner('同色星际加速，向前跳！', '星际加速')
+      await wait(360)
+      boosting.value = null
+    } else if (ev.t === 'fly') {
+      boostSfx()
+      game.achievements.emit('虫洞跃迁')
+      boosting.value = `${ev.p}-${ev.i}`
+      if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = ev.to
+      setBanner('虫洞大飞跃！咻——', '虫洞飞跃')
+      await wait(440)
+      boosting.value = null
+    } else if (ev.t === 'capture') {
+      bumpSfx()
+      bumping.value = `${ev.victim}-${ev.k}`
+      setBanner('哎呀碰碰船，飞回停机坪啦！', '碰碰船回家咯')
+      await wait(340)
+      if (displayPlayers.value[ev.victim]) displayPlayers.value[ev.victim].pos[ev.k] = L.HANGAR
+      await wait(240)
+      bumping.value = null
+    } else if (ev.t === 'bounced') {
+      bumpSfx()
+      bumping.value = `${ev.p}-${ev.i}`
+      setBanner('遇到双飞船护盾，弹回停机坪啦！')
+      await wait(360)
+      if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = L.HANGAR
+      bumping.value = null
+    } else if (ev.t === 'goal') {
+      goalSfx()
+      setBanner('耶！一架小飞船回到太空站啦！', '回到太空站啦')
+      await wait(420)
+    } else if (ev.t === 'pass') {
+      setBanner('没有能飞的船，换下一位！')
+      await wait(380)
+    } else if (ev.t === 'triple') {
+      setBanner('连掷三个 6，休息一回合！')
+      await wait(450)
+    } else if (ev.t === 'again') {
+      setBanner('奖励再掷一次！', '再掷一次')
+      await wait(260)
+    }
+  }
+
+  state.value = next
+  syncDisplay(next)
+  animating.value = false
+
+  if (next.phase === 'done') {
+    await handleDone(next)
+    return
+  }
+
+  updateTurnPrompt()
+  scheduleTurnHelpers()
+}
+
+function updateTurnPrompt() {
+  const s = state.value
+  if (!s || s.phase === 'done') return
+  const p = s.players[s.turn]
+  if (p.ai > 0) {
+    banner.value = `${p.name} 正在思考…`
+    return
+  }
+  if (room.value && !room.value.mySeats.includes(s.turn)) {
+    banner.value = `等待 ${p.name} 行动…`
+    return
+  }
+  if (s.phase === 'roll') {
+    banner.value = `轮到 ${p.name} 啦，点骰子！`
+  } else {
+    banner.value = `点一架发光的小飞船！`
+  }
+}
+
+function scheduleTurnHelpers() {
+  clearTimers()
+  const s = state.value
+  if (!s || s.phase === 'done' || animating.value) return
+  const p = s.players[s.turn]
+
+  // 电脑回合
+  if (p.ai > 0) {
+    aiTimer = game.clock.delay(() => {
+      void runAiStep()
+    }, s.phase === 'roll' ? 680 : 520)
+    return
+  }
+
+  // 非本机玩家（联机中等待对方）
+  if (room.value && !room.value.mySeats.includes(s.turn)) return
+
+  // 幼儿友好：小星星难度下只有 1 架可走，或所有可走飞船都在停机坪时自动起飞
+  if (s.phase === 'move') {
+    const moves = L.legalMoves(s)
+    const allInHangar = moves.length > 0 && moves.every((i) => p.pos[i] === L.HANGAR)
+    if (s.level === 1 && (moves.length === 1 || allInHangar)) {
+      autoMoveTimer = game.clock.delay(() => {
+        if (canPick.value) void doMove(moves[0])
+      }, 480)
+      return
+    }
+  }
+
+  // 8 秒未操作：轻声提醒并放大跳动提示
+  idleTimer = game.clock.delay(() => {
+    nudge.value = true
+    if (s.phase === 'roll') say('点大骰子发射吧')
+    else say('点发光的小飞船')
+  }, 8000)
+}
+
+async function doRoll() {
+  if (!canRoll.value || !state.value) return
+  clearTimers()
+  if (room.value) {
+    try {
+      const prev = L.clone(state.value)
+      const nextRoom = (await request('ludo', { action: 'roll', code: room.value.code })) as RoomView
+      applyRoom(nextRoom, prev)
+    } catch (e: any) {
+      err.value = e.message || '操作失败'
+    }
+    return
+  }
+  const prev = L.clone(state.value)
+  const next = L.clone(state.value)
+  const ev = L.rollDice(next)
+  await playEvents(prev, next, ev)
+  persist()
+}
+
+async function doMove(plane: number) {
+  if (!canPick.value || !state.value) return
+  clearTimers()
+  if (room.value) {
+    try {
+      const prev = L.clone(state.value)
+      const nextRoom = (await request('ludo', {
+        action: 'move',
+        code: room.value.code,
+        plane,
+      })) as RoomView
+      applyRoom(nextRoom, prev)
+    } catch (e: any) {
+      err.value = e.message || '操作失败'
+    }
+    return
+  }
+  const prev = L.clone(state.value)
+  const next = L.clone(state.value)
+  const ev = L.move(next, plane)
+  await playEvents(prev, next, ev)
+  persist()
+}
+
+async function runAiStep() {
+  if (!state.value || state.value.phase === 'done' || animating.value) return
+  if (room.value) {
+    if (!room.value.host) return
+    try {
+      const prev = L.clone(state.value)
+      const nextRoom = (await request('ludo', {
+        action: 'aiStep',
+        code: room.value.code,
+        seq: room.value.seq,
+      })) as RoomView
+      applyRoom(nextRoom, prev)
+    } catch {
+      /* 并发忽略 */
+    }
+    return
+  }
+  const prev = L.clone(state.value)
+  const next = L.clone(state.value)
+  const ev = L.autoStep(next)
+  await playEvents(prev, next, ev)
+  persist()
+}
+
+// ---------- 本地开局 / 读档 ----------
+function startLocal() {
+  tapSfx()
+  err.value = ''
+  room.value = null
+  achievedWin.value = false
+  const isCoop = playType.value === 'coop'
+  const isSolo = playType.value === 'solo'
+  const players = [{ name: profile.name, avatar: profile.avatar, ai: 0 }]
+  for (let i = 1; i < count.value; i++) {
+    if (isSolo) {
+      const bot = BOTS[(i - 1) % BOTS.length]
+      players.push({ name: bot.name, avatar: bot.avatar, ai: level.value === 1 ? 1 : 2 })
+    } else {
+      const kid = KIDS[(i - 1) % KIDS.length]
+      players.push({ name: `${kid.name}${i + 1}`, avatar: kid.avatar, ai: 0 })
+    }
+  }
+  const s = L.create({ level: level.value, mode: isCoop ? 'coop' : 'race', players }) as LudoState
+  state.value = s
+  syncDisplay(s)
+  screen.value = 'play'
+  diceFace.value = 6
+  persist()
+  updateTurnPrompt()
+  say(isCoop ? '大家一起开飞船回太空站吧！' : '太空飞行棋出发咯，点骰子！', true)
+  scheduleTurnHelpers()
+}
+
+function resumeSaved() {
+  if (!savedState.value) return
+  tapSfx()
+  room.value = null
+  achievedWin.value = false
+  const s = L.clone(savedState.value)
+  state.value = s
+  syncDisplay(s)
+  screen.value = 'play'
+  updateTurnPrompt()
+  scheduleTurnHelpers()
+}
+
+function restartGame() {
+  tapSfx()
+  if (room.value) {
+    if (room.value.host) {
+      void request('ludo', { action: 'restart', code: room.value.code })
+        .then((r) => applyRoom(r as RoomView))
+        .catch((e: any) => (err.value = e.message))
+    }
+    return
+  }
+  startLocal()
+}
+
+function backToSetup() {
+  tapSfx()
+  clearTimers()
+  stopSay()
+  if (room.value) {
+    const code = room.value.code
+    room.value = null
+    stopRoomSync()
+    void request('ludo', { action: 'leave', code }).catch(() => {})
+  }
+  state.value = null
+  screen.value = 'setup'
+}
+
+// ---------- 在线联机房间 ----------
+function applyRoom(nextRoom: RoomView, explicitPrev?: LudoState | null) {
+  const prevState = explicitPrev ?? (state.value ? L.clone(state.value) : null)
+  const isNew = nextRoom.seq > lastSeq
+  room.value = nextRoom
+  if (nextRoom.status === 'waiting') {
+    lastSeq = nextRoom.seq
+    screen.value = 'room'
+    return
+  }
+  if (nextRoom.status === 'playing' && nextRoom.state) {
+    if (screen.value !== 'play') {
+      achievedWin.value = false
+      screen.value = 'play'
+      lastSeq = nextRoom.seq
+      state.value = nextRoom.state
+      syncDisplay(nextRoom.state)
+      updateTurnPrompt()
+      say('联机太空冒险出发咯！', true)
+      scheduleTurnHelpers()
+      return
+    }
+    if (isNew) {
+      lastSeq = nextRoom.seq
+      if (nextRoom.events?.length && !animating.value) {
+        void playEvents(prevState, nextRoom.state, nextRoom.events)
+      } else {
+        state.value = nextRoom.state
+        syncDisplay(nextRoom.state)
+        if (nextRoom.state.phase === 'done') void handleDone(nextRoom.state)
+        else {
+          updateTurnPrompt()
+          scheduleTurnHelpers()
+        }
+      }
+    }
+  }
+}
+
+async function fetchRoom() {
+  if (!room.value) return
+  try {
+    const r = (await request('ludo', { action: 'state', code: room.value.code })) as RoomView
+    applyRoom(r)
+  } catch (e: any) {
+    if (e.status === 404) {
+      err.value = '房间已关闭'
+      room.value = null
+      stopRoomSync()
+      screen.value = 'setup'
+    }
+  }
+}
+
+function startRoomSync() {
+  stopRoomSync()
+  roomPoll = game.clock.every(() => {
+    void fetchRoom()
+  }, 2500)
+}
+
+function stopRoomSync() {
+  roomPoll?.()
+  roomPoll = undefined
+}
+
+async function createRoom() {
+  tapSfx()
+  err.value = ''
+  try {
+    const r = (await request('ludo', {
+      action: 'create',
+      name: profile.name,
+      avatar: profile.avatar,
+      level: level.value,
+      mode: playType.value === 'coop' ? 'coop' : 'race',
+    })) as RoomView
+    lastSeq = 0
+    applyRoom(r)
+    startRoomSync()
+  } catch (e: any) {
+    err.value = e.message || '创建房间失败'
+  }
+}
+
+async function joinRoom() {
+  tapSfx()
+  err.value = ''
+  const code = joinCode.value.replace(/\D/g, '').slice(0, 4)
+  if (code.length !== 4) {
+    err.value = '请输入 4 位数字房间号'
+    return
+  }
+  try {
+    const r = (await request('ludo', {
+      action: 'join',
+      code,
+      name: profile.name,
+      avatar: profile.avatar,
+    })) as RoomView
+    lastSeq = 0
+    applyRoom(r)
+    startRoomSync()
+  } catch (e: any) {
+    err.value = e.message || '加入房间失败'
+  }
+}
+
+async function roomAction(action: string, extra: Record<string, unknown> = {}) {
+  if (!room.value) return
+  tapSfx()
+  err.value = ''
+  try {
+    const r = (await request('ludo', { action, code: room.value.code, ...extra })) as RoomView
+    applyRoom(r)
+  } catch (e: any) {
+    err.value = e.message || '操作失败'
+  }
+}
+
+// 键盘空格掷骰 + WebSocket 联机推送
+function onKey(e: KeyboardEvent) {
+  if (screen.value === 'play' && (e.code === 'Space' || e.code === 'Enter') && canRoll.value) {
+    e.preventDefault()
+    void doRoll()
+  }
+}
+function onWs(e: Event) {
+  const detail = (e as CustomEvent<string>).detail
+  if (room.value && detail === 'ludo:' + room.value.code) void fetchRoom()
+}
+
+watch(
+  () => props.paused,
+  (p) => {
+    if (p) stopSay()
+  },
+)
+
+onMounted(() => {
+  window.addEventListener('keydown', onKey, { signal: game.signal })
+  window.addEventListener('forest-ws', onWs, { signal: game.signal })
+  game.own(() => {
+    alive = false
+    clearTimers()
+    stopRoomSync()
+    stopSay()
+  })
+  game.defer(
+    game.storage
+      .load<LudoState>('progress')
+      .then((data) => {
+        if (data && L.valid(data) && data.phase !== 'done') savedState.value = data
+      })
+      .catch(() => {}),
+  )
+})
+
+onBeforeUnmount(() => {
+  if (room.value) {
+    void request('ludo', { action: 'leave', code: room.value.code }).catch(() => {})
+  }
+})
+</script>
+
+<template>
+  <div class="ludo-root">
+    <!-- 1. 出发大厅 -->
+    <section v-if="screen === 'setup'" class="setup-shell">
+      <div class="hero">
+        <span class="badge-pill"><Sparkles :size="16" /> 太空飞行棋</span>
+        <h1>小飞船大冒险</h1>
+      </div>
+
+      <button v-if="savedState" type="button" class="resume-card" @click="resumeSaved">
+        <Play :size="22" />
+        <span>继续上次的太空冒险</span>
+      </button>
+
+      <div class="mode-grid">
+        <button type="button" class="mode-btn" :class="{ on: playType === 'solo' }" @click="playType = 'solo'">
+          <Rocket :size="26" />
+          <strong>单人冒险</strong>
+          <small>和太空伙伴玩</small>
+        </button>
+        <button type="button" class="mode-btn" :class="{ on: playType === 'local' }" @click="playType = 'local'">
+          <Users :size="26" />
+          <strong>同屏一起玩</strong>
+          <small>2–4 人轮流点</small>
+        </button>
+        <button type="button" class="mode-btn" :class="{ on: playType === 'coop' }" @click="playType = 'coop'">
+          <HeartHandshake :size="26" />
+          <strong>亲子合作</strong>
+          <small>一起回太空站</small>
+        </button>
+        <button
+          type="button"
+          class="mode-btn"
+          :class="{ on: playType === 'online' }"
+          :disabled="offline"
+          @click="playType = 'online'"
+        >
+          <Wifi :size="26" />
+          <strong>联机房间</strong>
+          <small>{{ offline ? '联网后可用' : '两台设备同玩' }}</small>
+        </button>
+      </div>
+
+      <div class="config-row">
+        <div class="seg">
+          <button type="button" :aria-pressed="level === 1" @click="level = 1">⭐ 小星星（3–5岁）</button>
+          <button type="button" :aria-pressed="level === 2" @click="level = 2">🚀 大机长（6岁+）</button>
+        </div>
+
+        <div v-if="playType !== 'online'" class="seg">
+          <button v-for="n in [2, 3, 4]" :key="n" type="button" :aria-pressed="count === n" @click="count = n">
+            {{ n }} 人
+          </button>
+        </div>
+      </div>
+
+      <div v-if="playType === 'online'" class="online-box">
+        <button type="button" class="launch-btn" @click="createRoom">
+          <Rocket :size="22" /> 创建太空房间
+        </button>
+        <div class="join-bar">
+          <input
+            v-model="joinCode"
+            type="text"
+            inputmode="numeric"
+            maxlength="4"
+            placeholder="输入 4 位房间号"
+            aria-label="输入 4 位房间号"
+          />
+          <button type="button" class="join-btn" @click="joinRoom">加入</button>
+        </div>
+      </div>
+
+      <button v-else type="button" class="launch-btn" @click="startLocal">
+        <Rocket :size="24" /> 发射出发！
+      </button>
+
+      <p v-if="err" class="err-msg">{{ err }}</p>
+    </section>
+
+    <!-- 2. 联机等候室 -->
+    <section v-else-if="screen === 'room' && room" class="setup-shell">
+      <div class="room-header">
+        <span class="badge-pill">太空房间号</span>
+        <div class="room-code" aria-label="房间号">{{ room.code }}</div>
+        <small>让另一台设备输入这 4 位数字加入</small>
+      </div>
+
+      <div class="seat-list">
+        <div v-for="m in room.members" :key="m.index" class="seat-card">
+          <Animal :kind="m.avatar" />
+          <div class="seat-info">
+            <strong>{{ m.name }}</strong>
+            <small>{{ m.ai ? '电脑伙伴' : m.mine ? '你' : '在线伙伴' }}</small>
+          </div>
+          <button
+            v-if="room.host && m.index > 0"
+            type="button"
+            class="icon-btn"
+            aria-label="移除座位"
+            @click="roomAction('removeSeat', { index: m.index })"
+          >
+            <X :size="18" />
+          </button>
+        </div>
+        <button
+          v-if="room.host && room.members.length < 4"
+          type="button"
+          class="add-ai-btn"
+          @click="roomAction('addAi')"
+        >
+          <Plus :size="20" /> 加一个电脑伙伴
+        </button>
+      </div>
+
+      <div v-if="room.host" class="config-row">
+        <div class="seg">
+          <button
+            type="button"
+            :aria-pressed="room.mode === 'race'"
+            @click="roomAction('config', { mode: 'race' })"
+          >
+            竞速比赛
+          </button>
+          <button
+            type="button"
+            :aria-pressed="room.mode === 'coop'"
+            @click="roomAction('config', { mode: 'coop' })"
+          >
+            亲子合作
+          </button>
+        </div>
+        <div class="seg">
+          <button type="button" :aria-pressed="room.level === 1" @click="roomAction('config', { level: 1 })">
+            小星星
+          </button>
+          <button type="button" :aria-pressed="room.level === 2" @click="roomAction('config', { level: 2 })">
+            大机长
+          </button>
+        </div>
+      </div>
+
+      <div class="room-actions">
+        <button type="button" class="ghost-btn" @click="backToSetup">退出房间</button>
+        <button v-if="room.host" type="button" class="launch-btn" @click="roomAction('start')">
+          <Rocket :size="22" /> 开始发射！
+        </button>
+        <div v-else class="wait-pill">等待房主发射…</div>
+      </div>
+      <p v-if="err" class="err-msg">{{ err }}</p>
+    </section>
+
+    <!-- 3. 太空棋盘对局 -->
+    <section v-else-if="screen === 'play' && state" class="play-shell">
+      <div class="board-wrap">
+        <Board
+          :players="displayPlayers"
+          :turn="state.turn"
+          :roll="state.roll"
+          :level="state.level"
+          :movable="movable"
+          :can-pick="canPick"
+          :nudge="nudge"
+          :bumping="bumping"
+          :boosting="boosting"
+          @pick="doMove"
+        />
+      </div>
+
+      <aside class="deck">
+        <div class="turn-card" :style="{ '--accent': currentColor }">
+          <Animal v-if="currentPlayer" :kind="currentPlayer.avatar" />
+          <div class="turn-text">
+            <strong>{{ currentPlayer?.name }}</strong>
+            <span>{{ banner }}</span>
+          </div>
+          <span v-if="room" class="code-tag">#{{ room.code }}</span>
+        </div>
+
+        <div class="dice-zone">
+          <Dice
+            :value="diceFace"
+            :rolling="rolling"
+            :active="canRoll"
+            :color="currentColor"
+            :nudge="nudge && canRoll"
+            @roll="doRoll"
+          />
+          <span class="dice-hint">
+            {{ canRoll ? '点我掷骰子' : canPick ? '点发光的小飞船' : state.phase === 'done' ? '冒险完成！' : '飞行中…' }}
+          </span>
+        </div>
+
+        <div class="roster">
+          <div
+            v-for="(pl, idx) in displayPlayers"
+            :key="idx"
+            class="roster-item"
+            :class="{ active: idx === state.turn && state.phase !== 'done' }"
+            :style="{ '--c': PALETTE[pl.color].fill }"
+          >
+            <span class="dot" />
+            <span class="rname">{{ pl.name }}</span>
+            <span class="rgoal">
+              {{ pl.pos.filter((x) => x === L.GOAL).length }}/{{ pl.pos.length }} ⭐
+            </span>
+          </div>
+        </div>
+
+        <button type="button" class="mini-back" @click="backToSetup">换个玩法</button>
+      </aside>
+
+      <!-- 胜利庆祝遮罩 -->
+      <div v-if="state.phase === 'done'" class="win-veil">
+        <div class="win-card">
+          <div class="win-stars">⭐ 🚀 ⭐</div>
+          <h2>{{ state.mode === 'coop' ? '太空合作大胜利！' : '到达太空站啦！' }}</h2>
+          <div class="rank-list">
+            <div v-for="(pi, rank) in state.result?.order || []" :key="pi" class="rank-row">
+              <span class="medal">{{ state.mode === 'coop' ? '🌟' : ['🥇', '🥈', '🥉', '⭐'][rank] || '⭐' }}</span>
+              <Animal :kind="state.players[pi].avatar" />
+              <strong>{{ state.players[pi].name }}</strong>
+            </div>
+          </div>
+          <div class="win-actions">
+            <button
+              v-if="!room || room.host"
+              type="button"
+              class="launch-btn"
+              @click="restartGame"
+            >
+              <RotateCcw :size="20" /> 再来一局
+            </button>
+            <button type="button" class="ghost-btn" @click="backToSetup">换个玩法</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.ludo-root {
+  width: 100%;
+  height: 100%;
+  color: #f4f7ff;
+  background: radial-gradient(circle at 20% 15%, #1d2b66 0%, #0b1026 60%, #070a1a 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  box-sizing: border-box;
+  overflow: auto;
+}
+.setup-shell {
+  width: min(640px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  border-radius: 28px;
+  background: rgba(18, 27, 64, 0.82);
+  border: 2px solid rgba(130, 165, 255, 0.25);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+}
+.hero {
+  text-align: center;
+}
+.hero h1 {
+  margin: 6px 0 0;
+  font-size: clamp(1.7rem, 4vw, 2.3rem);
+  color: #fff;
+  letter-spacing: 0.04em;
+}
+.badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 209, 71, 0.18);
+  color: #ffd147;
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+.resume-card {
+  width: 100%;
+  min-height: 56px;
+  border: 2px solid #56e39f;
+  border-radius: 18px;
+  background: rgba(86, 227, 159, 0.16);
+  color: #d8ffec;
+  font-size: 1.05rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.mode-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mode-btn {
+  min-height: 88px;
+  padding: 12px;
+  border-radius: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f4f7ff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.mode-btn strong {
+  font-size: 1.05rem;
+}
+.mode-btn small {
+  color: #b7c6f0;
+  font-size: 0.82rem;
+}
+.mode-btn.on {
+  border-color: #ffd147;
+  background: rgba(255, 209, 71, 0.18);
+  transform: translateY(-2px);
+}
+.mode-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.config-row {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+}
+.seg {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.seg button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #d0dcff;
+  font-weight: 700;
+  font-size: 0.94rem;
+  cursor: pointer;
+}
+.seg button[aria-pressed='true'] {
+  background: #45c7ff;
+  color: #09122e;
+}
+.online-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.join-bar {
+  display: flex;
+  gap: 10px;
+}
+.join-bar input {
+  flex: 1;
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: rgba(9, 13, 36, 0.85);
+  color: #fff;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-align: center;
+}
+.join-btn {
+  min-width: 96px;
+  min-height: 52px;
+  border: 0;
+  border-radius: 16px;
+  background: #45c7ff;
+  color: #08122b;
+  font-size: 1.05rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.launch-btn {
+  width: 100%;
+  min-height: 60px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #ffd147, #ff8f3f);
+  color: #1f1400;
+  font-size: 1.2rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(255, 165, 59, 0.35);
+}
+.ghost-btn {
+  min-height: 52px;
+  padding: 0 20px;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f7ff;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.err-msg {
+  margin: 0;
+  color: #ff94a2;
+  font-weight: 700;
+}
+
+/* 联机等候室 */
+.room-header {
+  text-align: center;
+}
+.room-code {
+  font-size: 2.8rem;
+  font-weight: 900;
+  letter-spacing: 0.28em;
+  color: #ffd147;
+  margin: 6px 0;
+}
+.seat-list {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.seat-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.seat-card :deep(svg) {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+.seat-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.seat-info small {
+  color: #b7c6f0;
+}
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.add-ai-btn {
+  min-height: 64px;
+  border: 2px dashed rgba(255, 255, 255, 0.26);
+  border-radius: 18px;
+  background: transparent;
+  color: #cde0ff;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.room-actions {
+  width: 100%;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.room-actions .launch-btn {
+  flex: 1;
+}
+.wait-pill {
+  flex: 1;
+  text-align: center;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+  font-weight: 700;
+  color: #ffd147;
+}
+
+/* 对局界面 */
+.play-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+.board-wrap {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+.deck {
+  width: min(300px, 34vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 26px;
+  background: rgba(18, 27, 64, 0.85);
+  border: 2px solid rgba(130, 165, 255, 0.25);
+}
+.turn-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+  border-left: 6px solid var(--accent, #ffd147);
+}
+.turn-card :deep(svg) {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+}
+.turn-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.turn-text strong {
+  font-size: 1.05rem;
+}
+.turn-text span {
+  font-size: 0.88rem;
+  color: #d6e2ff;
+}
+.code-tag {
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(255, 209, 71, 0.2);
+  color: #ffd147;
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+.dice-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.dice-hint {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #ffe066;
+}
+.roster {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.roster-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 2px solid transparent;
+  font-size: 0.92rem;
+}
+.roster-item.active {
+  border-color: var(--c);
+  background: rgba(255, 255, 255, 0.12);
+}
+.dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--c);
+  flex-shrink: 0;
+}
+.rname {
+  flex: 1;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rgoal {
+  font-weight: 800;
+  color: #ffd147;
+}
+.mini-back {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  background: transparent;
+  color: #c8d6ff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 竖屏适配 */
+@media (max-aspect-ratio: 1/1) {
+  .play-shell {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .deck {
+    width: min(560px, 100%);
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .turn-card {
+    flex: 1 1 200px;
+  }
+  .dice-zone {
+    flex-direction: row;
+    gap: 12px;
+  }
+  .roster {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .roster-item {
+    flex: 1 1 110px;
+  }
+  .mini-back {
+    width: auto;
+    padding: 0 14px;
+  }
+}
+
+/* 胜利弹窗 */
+.win-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 8, 22, 0.78);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 10;
+}
+.win-card {
+  width: min(440px, 100%);
+  padding: 24px;
+  border-radius: 28px;
+  background: linear-gradient(160deg, #1f2f70, #121a42);
+  border: 3px solid #ffd147;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.win-stars {
+  font-size: 2rem;
+}
+.win-card h2 {
+  margin: 0;
+  color: #ffe066;
+}
+.rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.rank-row :deep(svg) {
+  width: 40px;
+  height: 40px;
+}
+.medal {
+  font-size: 1.5rem;
+}
+.win-actions {
+  display: flex;
+  gap: 10px;
+}
+.win-actions .launch-btn {
+  flex: 1;
+}
+</style>
