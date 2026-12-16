@@ -82,9 +82,11 @@ const current = ref<Game>(),
 const fruit = games[0]
 const ludo = byId.get('ludo')
 const bowling = byId.get('bowling')
+const fish = byId.get('fish')
 const available = computed(() => allowed(fruit.id))
 const ludoAvailable = computed(() => !!ludo && allowed(ludo.id))
 const bowlingAvailable = computed(() => !!bowling && allowed(bowling.id))
+const fishAvailable = computed(() => !!fish && allowed(fish.id))
 // 档案在每次同步时都会刷新，只在允许下载的游戏集合变化时启动任务。
 watch(
   () =>
@@ -389,9 +391,31 @@ onMounted(() => {
               </button>
             </div>
           </article>
+
+          <article v-if="fish && fishAvailable" class="game-card card-fish">
+            <div class="card-head">
+              <span class="card-emoji" aria-hidden="true">🐠</span>
+              <div>
+                <h2>泡泡捕鱼</h2>
+                <small class="pack-state" :class="{ cached: downloaded.includes(fish.id) }">{{
+                  packLabel(fish.id)
+                }}</small>
+                <p class="card-sub">海底珊瑚礁 · 彩虹泡泡网 · 海洋图鉴</p>
+              </div>
+            </div>
+            <div class="ludo-tags">
+              <span>🫧 三级泡泡炮台</span>
+              <span>🐳 10种海洋生物</span>
+            </div>
+            <div class="choices">
+              <button class="tile ocean-launch" @click="openGame(fish)">
+                <Sparkles />潜入海底乐园
+              </button>
+            </div>
+          </article>
         </div>
 
-        <p v-if="!available && !ludoAvailable && !bowlingAvailable" class="empty-msg">游戏暂未开放</p>
+        <p v-if="!available && !ludoAvailable && !bowlingAvailable && !fishAvailable" class="empty-msg">游戏暂未开放</p>
         <button class="notice" v-if="message" @click="message = ''">{{ message }} ×</button>
       </section>
     </main>
@@ -604,6 +628,12 @@ h1 span {
   color: #f4f7ff;
   box-shadow: 0 16px 36px rgba(7, 11, 31, 0.42);
 }
+.card-fish {
+  background: radial-gradient(circle at 82% 14%, #0284c7 0%, #075985 52%, #062f54 100%);
+  border-color: rgba(125, 211, 252, 0.8);
+  color: #f0f9ff;
+  box-shadow: 0 16px 36px rgba(6, 47, 84, 0.38);
+}
 .card-head {
   display: flex;
   align-items: center;
@@ -628,6 +658,10 @@ h1 span {
   background: rgba(56, 245, 255, 0.18);
   border: 2px solid rgba(56, 245, 255, 0.48);
 }
+.card-fish .card-emoji {
+  background: rgba(125, 211, 252, 0.22);
+  border: 2px solid rgba(125, 211, 252, 0.52);
+}
 .game-card h2 {
   margin: 0;
   font-size: clamp(22px, 3.2vmin, 30px);
@@ -638,6 +672,9 @@ h1 span {
 }
 .card-bowling h2 {
   color: #38f5ff;
+}
+.card-fish h2 {
+  color: #7dd3fc;
 }
 .pack-state {
   display: inline-flex;
@@ -760,6 +797,16 @@ h1 span {
   box-shadow:
     0 5px #4e2299,
     0 10px 22px rgba(56, 245, 255, 0.34),
+    inset 0 2px #ffffff88;
+}
+.choices .ocean-launch {
+  background: linear-gradient(135deg, #38bdf8, #06b6d4);
+  color: #05264c;
+  border-color: #e0f2fe;
+  text-shadow: none;
+  box-shadow:
+    0 5px #0369a1,
+    0 10px 22px rgba(56, 189, 248, 0.34),
     inset 0 2px #ffffff88;
 }
 .empty-msg {

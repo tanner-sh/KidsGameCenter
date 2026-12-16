@@ -147,21 +147,33 @@ function submit() {
         <details>
           <summary>{{ g.name }} · 玩法与辅助</summary>
           <label
-            >{{ g.id === 'bowling' ? '辅助瞄准和补中提示' : '自适应提示' }}
+            >{{
+              g.id === 'bowling'
+                ? '辅助瞄准和补中提示'
+                : g.id === 'fish'
+                  ? '显示瞄准虚线'
+                  : '自适应提示'
+            }}
             <input
               type="checkbox"
               :checked="p.options[g.id].assist !== false"
               @change="p.options[g.id].assist = p.options[g.id].assist === false"
           /></label>
           <label
-            >允许{{ g.id === 'fruit' ? '计时挑战' : g.id === 'ludo' ? '竞速比赛' : '亲子对战' }}
+            >允许{{
+              g.id === 'fruit' || g.id === 'fish'
+                ? '计时挑战'
+                : g.id === 'ludo'
+                  ? '竞速比赛'
+                  : '亲子对战'
+            }}
             <input
               type="checkbox"
               :checked="p.options[g.id].competition !== false"
               @change="p.options[g.id].competition = p.options[g.id].competition === false"
           /></label>
           <label>低刺激模式<input type="checkbox" v-model="p.options[g.id].calm" /></label>
-          <label v-if="g.id !== 'fruit'"
+          <label v-if="g.id !== 'fruit' && g.id !== 'fish'"
             >加快回合动画<input type="checkbox" v-model="p.options[g.id].fast"
           /></label>
           <template v-if="g.id === 'bowling'">

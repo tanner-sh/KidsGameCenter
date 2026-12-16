@@ -1,0 +1,37 @@
+{
+  "id": "fish",
+  "name": "泡泡捕鱼",
+  "kind": "fish",
+  "category": "动动手",
+  "bg": "#063b69",
+  "hint": "点一点海洋，发射泡泡网捉小鱼",
+  "order": 3,
+  "version": "1.0.0",
+  "engine": "canvas",
+  "age": 3,
+  "orientation": "any",
+  "input": ["touch", "mouse", "keyboard"],
+  "difficulty": [1, 2],
+  "offline": true,
+  "multiplayer": false,
+  "achievements": [
+    "初次捉鱼",
+    "泡泡连击",
+    "彩虹大潮",
+    "鲸鱼朋友",
+    "海洋图鉴家",
+    "深海小达人"
+  ],
+  "schemaVersion": 1,
+  "slots": {
+    "progress": "json",
+    "best": "max",
+    "missionbest": "max",
+    "timedbest": "max",
+    "dex": "json"
+  },
+  "performance": {
+    "targetFPS": 60,
+    "fallbackFPS": 30
+  }
+}

@@ -55,6 +55,14 @@ const rounds = computed(() =>
               ' 局 · 探索 ' +
               sum('missions') +
               ' 次'
+            : g.id === 'fish'
+            ? '捉鱼 ' +
+              sum('hits') +
+              ' 条 · 最高 ' +
+              Math.max(0, ...rows.map((r: any) => r.combo)) +
+              ' 连击 · 任务 ' +
+              sum('missions') +
+              ' 次'
             : '击中率 ' +
               Math.round((sum('hits') * 100) / (sum('rolls') || 1)) +
               '% · 倒瓶 ' +
