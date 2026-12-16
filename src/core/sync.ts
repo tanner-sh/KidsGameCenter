@@ -65,7 +65,7 @@ async function receive(data: any, sent: Slot[]) {
   let dirty = false
   for (const s of data.saves as Slot[]) {
     // Keep data for retired or newer games on the server until its module is available.
-    if (s.slot !== 'prefs' && s.slot !== 'skills' && !slotInfo.has(s.slot)) continue
+    if (s.slot !== 'skills' && !slotInfo.has(s.slot)) continue
     const key = 'play-' + profile.id + '-' + s.slot
     const current = await slotValue(profile, s.slot)
     if (s.rev === versions[s.slot] && !sent.length && (current !== null || baseline[s.slot] === null))
@@ -73,7 +73,7 @@ async function receive(data: any, sent: Slot[]) {
     const outgoing = sent.find((x) => x.slot === s.slot)
     if (
       s.slot !== 'skills' &&
-      !s.slot.endsWith('-best') &&
+      !(slotInfo.get(s.slot)?.type === 'max') &&
       outgoing &&
       outgoing.value !== s.value &&
       current !== s.value
@@ -94,15 +94,11 @@ async function receive(data: any, sent: Slot[]) {
     if (
       !updated &&
       current !== s.value &&
-      !(s.slot.endsWith('-best') && s.value !== null && Number(current) > Number(s.value))
+      !(slotInfo.get(s.slot)?.type === 'max' && s.value !== null && Number(current) > Number(s.value))
     ) {
       if (!outgoing && current !== null && current !== (baseline[s.slot] ?? null))
         await set('conflict:' + key + ':' + Date.now(), current)
-      if (s.slot === 'prefs' && s.value) {
-        const prefs = JSON.parse(s.value)
-        profile.favorites = prefs.favorites
-        profile.recent = prefs.recent
-      } else await writeSlot(profile.id, s.slot, s.value)
+      await writeSlot(profile.id, s.slot, s.value)
       if (
         opened.value &&
         slotInfo.get(s.slot)?.game.id === opened.value &&

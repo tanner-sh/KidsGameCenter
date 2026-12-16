@@ -1,6 +1,6 @@
 import { get, set, del } from 'idb-keyval'
 import { slotKey } from '../../shared/catalog.mjs'
-import { slotInfo, slots, type Game } from './registry'
+import { games, slotInfo, slots, type Game } from './registry'
 import { profile, message, type Child } from './profile'
 
 export const pending = new Map<string, number>()
@@ -14,10 +14,14 @@ export function scan() {
   for (const slot of slots) mark(slot)
 }
 const keyFor = (id: string, slot: string) => 'play-' + id + '-' + slot
-const large = (slot: string) => ['draw', 'json'].includes(slotInfo.get(slot)?.type || '')
+const large = (slot: string) => slotInfo.get(slot)?.type === 'json'
 export async function slotValue(p: Child, slot: string) {
-  if (slot === 'prefs') return JSON.stringify({ favorites: p.favorites, recent: p.recent })
   const key = keyFor(p.id, slot)
+  if (slot === 'skills' && localStorage[key]) {
+    return JSON.stringify(
+      JSON.parse(localStorage[key]).filter((k: string) => games[0].achievements.includes(k)),
+    )
+  }
   if (!large(slot)) return localStorage.getItem(key)
   const data = await get(key)
   return data === undefined ? null : JSON.stringify(data)

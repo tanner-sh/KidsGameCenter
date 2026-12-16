@@ -30,71 +30,45 @@ try {
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
   }
   const label = (name) => page.getByLabel(name, { exact: true }).first()
-  await label('声音').tap()
-  await label('收藏戳泡泡').tap()
-  await page.getByText('收藏', { exact: true }).tap()
-  assert.equal(await page.locator('.tile').count(), 1)
-  await page.getByText('全部游戏').tap()
-  for (const el of await page.locator('.tile').all()) {
-    const title = await el.textContent()
-    await el.tap()
-    await page.waitForSelector('.stage > *')
-    await page.getByText('正在打开…').waitFor({ state: 'hidden' })
-    assert.equal(await page.getByText('请联网下载游戏后重试').count(), 0)
-    await page.waitForTimeout(180)
-    if (title.includes('涂鸦')) {
-      const canvas = page.locator('.stage canvas')
-      await canvas.tap()
-      await page.waitForTimeout(100)
-      await label('回到大厅').tap()
-      await el.tap()
-      await page.waitForFunction(() => {
-        const c = document.querySelector('.stage canvas')
-        return c?.getContext('2d').getImageData(900, 550, 1, 1).data[3] > 0
-      })
+  await label('语音').tap()
+  assert.equal(await label('语音').getAttribute('aria-pressed'), 'false')
+  await label('语音').tap()
+  await page.getByText('60 秒挑战').tap()
+  await page.evaluate(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.voices = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer?.duration > 1) window.voices.push(this.buffer.duration)
+      return start.apply(this, args)
     }
-    if (title.includes('切水果')) {
-      const field = await page.locator('.orchard').boundingBox()
-      const y = field.y + (field.height * 310) / 600
-      await page.mouse.move(field.x + 10, y)
-      await page.mouse.down()
-      await page.mouse.move(field.x + field.width - 10, y)
-      await page.mouse.up()
-      await page.getByText('⭐ 6 分', { exact: true }).waitFor()
-      await label('暂停').tap()
-      const remaining = await page.locator('.hud span').last().textContent()
-      await page.waitForTimeout(1100)
-      assert.equal(await page.locator('.hud span').last().textContent(), remaining)
-      await page.getByText('继续玩').tap()
-    }
-    if (title.includes('双人')) {
-      await label('左边星星').tap()
-      await label('右边星星').tap()
-      assert.equal(await page.getByText('1 / 10', { exact: true }).count(), 2)
-    }
-    if (title.includes('立体积木')) {
-      await page.locator('.stage canvas,.squares button').first().tap()
-    }
-    if (title.includes('数苹果')) {
-      const n = await page.locator('.question svg').count()
-      await page
-        .locator('.options button')
-        .nth(n - 1)
-        .tap()
-      await page.locator('.question.win').waitFor()
-    }
-    if (title.includes('戳泡泡')) {
-      await label('泡泡').tap({ force: true })
-      assert.match(await page.locator('.points').textContent(), /1/)
-    }
-    await label('暂停').tap()
-    await page.getByText('继续玩').tap()
-    await label('回到大厅').tap()
-    console.log('ok', title)
-  }
-  await post(parent, 'pause-all', { paused: true })
-  await page.getByText('家长暂停了游戏').waitFor()
+  })
+  await page.locator('.tile').tap()
+  await page.waitForFunction(() => window.voices.some((n) => n > 2.7 && n < 3))
+  await page.waitForSelector('.game-host[data-engine="three"]')
+  const r = await page.locator('.effect').boundingBox()
+  await page.mouse.move(10, r.y + r.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(r.width - 10, r.y + r.height / 2)
+  await page.mouse.up()
+  await page.getByText('⭐ 80 分').waitFor()
+  await page.getByText('59 秒').waitFor()
+  await label('暂停').tap()
+  await page.getByText('继续玩').tap()
+  await label('回到大厅').tap()
+  await page.evaluate(
+    () =>
+      (navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException('Denied', 'NotAllowedError')
+      }),
+  )
+  await page.locator('.air').tap()
+  await page.getByText('未获得摄像头权限').waitFor()
+  await label('回到大厅').tap()
+  const child = (await post(parent, 'dashboard')).children[0]
+  await post(parent, 'child', { id: child.id, rev: child.rev, profile: { ...child, camera: false } })
+  await page.locator('.air').waitFor({ state: 'detached' })
   assert.deepEqual(errors, [])
+  console.log('layout, voice, challenge, swipe, camera fallback and parent permissions OK')
 } finally {
   server.kill()
   await b.close()

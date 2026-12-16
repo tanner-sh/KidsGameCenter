@@ -16,9 +16,6 @@ const total = (key: string, filter = (r: any) => true) =>
   rows.value.filter(filter).reduce((a: number, r: any) => a + r[key], 0)
 const time = (s: number) => Math.floor(s / 60) + ' 分 ' + Math.round(s % 60) + ' 秒'
 const dates = computed(() => [...new Set<string>(rows.value.map((r: any) => r.date))].sort().reverse())
-const study = computed(() =>
-  total('seconds', (r) => games.find((g) => g.id === r.game)?.category === '动动脑'),
-)
 const maximum = computed(() =>
   Math.max(1, ...dates.value.map((x) => total('seconds', (r) => r.date === x))),
 )
@@ -57,8 +54,6 @@ const events = computed(() =>
     </div>
     <h2>{{ time(total('seconds')) }}</h2>
     <p>启动 {{ total('plays') }} 次 · 平均 {{ time(total('seconds') / (total('plays') || 1)) }}</p>
-    <p>学习 {{ time(study) }} · 娱乐 {{ time(total('seconds') - study) }}</p>
-    <progress :value="study" :max="total('seconds') || 1" />
   </section>
   <section v-if="!child" class="box">
     <h3>按孩子</h3>
@@ -77,7 +72,7 @@ const events = computed(() =>
     </div>
   </section>
   <section class="box">
-    <h3>游戏排行</h3>
+    <h3>游戏用时</h3>
     <div v-for="g in list" :key="g.id">
       <div class="line">
         {{ g.name }}<span>{{ time(g.n) }}</span>

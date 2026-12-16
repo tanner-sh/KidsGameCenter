@@ -70,9 +70,6 @@ export function context(game: Game, difficulty: number) {
     get avatar() {
       return profile.avatar
     },
-    get words() {
-      return profile.words as readonly string[]
-    },
     audio: {
       note(freq?: number, duration?: number) {
         if (running) note(freq, duration)

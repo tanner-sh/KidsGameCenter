@@ -8,7 +8,6 @@ const props = defineProps<{ child: Child }>()
 const emit = defineEmits<{ save: [p: Child, pattern?: string]; close: [] }>()
 const p = ref(props.child)
 const pattern = ref<string>()
-const words = ref(p.value.words.join('\n'))
 const days = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 const section = ref('资料')
 for (const g of games) {
@@ -17,10 +16,6 @@ for (const g of games) {
     p.value.hidden.push(g.id)
 }
 function submit() {
-  p.value.words = words.value
-    .split('\n')
-    .map((w) => w.trim())
-    .filter(Boolean)
   p.value.known = games.map((g) => g.id)
   emit('save', p.value, pattern.value)
 }
@@ -33,7 +28,7 @@ function submit() {
     </div>
     <div class="row">
       <button
-        v-for="s in ['资料', '时间', '游戏', '认字卡']"
+        v-for="s in ['资料', '时间', '游戏']"
         :key="s"
         :class="{ green: section === s }"
         @click="section = s"
@@ -111,8 +106,7 @@ function submit() {
       <p>起止相同全天开放。没有时段则全天关闭。以下填 0 表示不单独限制。</p>
       <label>连续游戏分钟<input type="number" v-model.number="p.session" /></label>
       <label>休息分钟<input type="number" v-model.number="p.rest" /></label>
-      <label>学习类分钟（动动脑）<input type="number" v-model.number="p.study" /></label>
-      <label>娱乐类分钟（其他）<input type="number" v-model.number="p.fun" /></label>
+      <label>娱乐时间上限（分钟）<input type="number" v-model.number="p.fun" /></label>
     </template>
     <template v-if="section === '游戏'">
       <label
@@ -121,8 +115,8 @@ function submit() {
           <option :value="2">挑战</option>
         </select></label
       >
-      <label>新游戏默认关闭<input type="checkbox" v-model="p.denyNew" /></label>
-      <p>每款游戏可单独设置每天分钟数，0 表示跟随总额度。</p>
+      <label>允许摄像头手势<input type="checkbox" v-model="p.camera" /></label>
+      <p>视频只在设备上处理。每日分钟填 0 表示跟随总额度。</p>
       <div v-for="g in games" :key="g.id" class="line">
         <label
           ><input
@@ -149,10 +143,6 @@ function submit() {
           </select>
         </div>
       </div>
-    </template>
-    <template v-if="section === '认字卡'"
-      ><p>每行一张，最多 12 张，每张最多 16 个字。</p>
-      <textarea rows="10" v-model="words" />
     </template>
     <button class="green" @click="submit">保存档案</button>
   </section>

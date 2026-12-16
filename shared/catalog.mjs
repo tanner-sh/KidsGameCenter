@@ -20,11 +20,11 @@ export function catalog(entries) {
         typeof g.slots !== 'object' ||
         typeof g.multiplayer !== 'boolean' ||
         !Number.isFinite(g.order) ||
-        !['vue', 'pixi', 'three', 'physics', 'canvas', 'custom'].includes(g.engine) ||
+        !['vue', 'three', 'canvas', 'custom'].includes(g.engine) ||
         !['any', 'portrait', 'landscape'].includes(g.orientation) ||
         !Array.isArray(g.input) ||
         !g.input.length ||
-        !g.input.every((x) => ['touch', 'mouse', 'keyboard', 'gamepad'].includes(x)) ||
+        !g.input.every((x) => ['touch', 'mouse', 'keyboard', 'gamepad', 'gesture'].includes(x)) ||
         !Array.isArray(g.achievements) ||
         !g.achievements.every((x) => typeof x === 'string' && x.length <= 40) ||
         !Number.isInteger(g.schemaVersion) ||
@@ -44,8 +44,8 @@ export function catalog(entries) {
       for (const [name, type] of Object.entries(g.slots)) {
         if (
           !/^[a-z]+$/.test(name) ||
-          !['max', 'json', 'draw', 'memory', 'blocks', 'puzzle'].includes(type) ||
-          (name === 'best') !== (type === 'max')
+          !['max', 'json'].includes(type) ||
+          name.endsWith('best') !== (type === 'max')
         )
           fail()
         for (const level of g.difficulty) {

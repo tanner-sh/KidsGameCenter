@@ -55,6 +55,20 @@ const user = computed(() => dashboard.value?.user)
 const admin = computed(() => user.value?.role === 'admin')
 const local = ref<Child[]>(JSON.parse(localStorage.children || '[]'))
 const gameName = (id: string) => games.find((g) => g.id === id)?.name || id
+function progressLabel(slot: string) {
+  const info = slotInfo.get(slot)
+  if (!info) return ''
+  const labels: Record<string, string> = {
+    best: '历史最高',
+    handbest: '挑战 · 隔空',
+    touchbest: '挑战 · 触屏',
+    airbest: '果园 · 隔空',
+    freebest: '果园 · 触屏',
+    totalbest: '累计水果',
+    melonbest: '累计西瓜',
+  }
+  return (info.level === 1 ? '轻松' : '挑战难度') + ' · ' + labels[slot.split('-').at(-1)!]
+}
 const online = (d: any) => now.value - d.last < 15000
 const when = (t: number) => (t ? new Date(t).toLocaleString('zh-CN') : '尚未连接')
 const devices = (id: string) => dashboard.value.devices.filter((d: any) => online(d) && d.active === id)
@@ -438,8 +452,13 @@ onMounted(() => {
               </div>
               <details>
                 <summary>游戏进度和存档</summary>
-                <p v-for="s in dashboard.progress.filter((s: any) => s.child === p.id)" :key="s.slot">
-                  {{ gameName(slotInfo.get(s.slot)?.game.id || s.slot) }} · {{ s.slot }} {{ s.value }} ·
+                <p
+                  v-for="s in dashboard.progress.filter(
+                    (s: any) => s.child === p.id && slotInfo.has(s.slot),
+                  )"
+                  :key="s.slot"
+                >
+                  {{ progressLabel(s.slot) }} · {{ s.value }} ·
                   {{ when(s.updated) }}
                 </p>
                 <div class="row">

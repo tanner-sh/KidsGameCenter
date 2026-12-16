@@ -9,18 +9,16 @@ export function defaults() {
   return {
     ...rules(),
     id: unique(),
-    words: ['苹果', '小猫', '太阳', '月亮'],
+    camera: true,
     others: {} as Record<string, Record<string, number>>,
     name: '小宝贝',
     avatar: 'fox',
     minutes: 30,
     hidden: [] as string[],
-    recent: [] as string[],
-    favorites: [] as string[],
     usage: {} as Record<string, Record<string, number>>,
     level: 1,
     age: '未设置',
-    study: 0,
+
     fun: 0,
     denyNew: false,
     known: games.map((g) => g.id),
@@ -77,10 +75,9 @@ export const difficulty = (id: string) => {
 export function gameLimit(id: string, date = day()) {
   const row = usageFor(date),
     p = profile
-  const study = (g: string) => byId.get(g)?.category === '动动脑'
-  const group = study(id) ? p.study : p.fun
+  const group = p.fun
   const cap = p.options[id]?.minutes || 0
-  const used = Object.entries(row).reduce((n, [g, v]) => n + (study(g) === study(id) ? v : 0), 0)
+  const used = row[id] || 0
   return Math.min(group ? group * 60 - used : Infinity, cap ? cap * 60 - (row[id] || 0) : Infinity)
 }
 export const allowed = (id: string) =>

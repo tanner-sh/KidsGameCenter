@@ -41,7 +41,13 @@ export function packs(): Plugin {
       for (const game of games) {
         const prefix = 'src/games/' + game.id + '/'
         const key = prefix + (existsSync(prefix + 'index.ts') ? 'index.ts' : 'Game.vue')
-        const files = Array.from(dependencies(key))
+        const assets = dependencies(key)
+        if (game.id === 'fruit') {
+          assets.add('hands/hand.task')
+          for (const f of readdirSync(root + '/assets'))
+            if (/^(hands.worker-|vision_wasm_)/.test(f)) assets.add('assets/' + f)
+        }
+        const files = Array.from(assets)
           .filter((f) => !shell.has(f))
           .map((f) => {
             gameFiles.add(f)

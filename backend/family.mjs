@@ -1,4 +1,4 @@
-import { byId, slots } from './catalog.mjs'
+import { byId, slots, badges } from './catalog.mjs'
 import { save } from './saves.mjs'
 import { randomInt, randomUUID } from 'node:crypto'
 import { all, one, run, hash, token, password, matches, tx, today, snapshot, backups } from './store.mjs'
@@ -8,8 +8,15 @@ const num = (x, max = 1440) => Number.isInteger(x) && x >= 0 && x <= max
 const text = (s, n) => typeof s === 'string' && s.trim() && s.length <= n
 const time = '(?:[01]\\d|2[0-3]):[0-5]\\d'
 const interval = new RegExp('^' + time + '-' + time + '$')
+function settings(source) {
+  const { words, study, ...p } = source
+  p.camera = p.camera !== false
+  for (const key of ['known', 'hidden']) p[key] = (p[key] || []).filter((id) => byId.has(id))
+  p.options = Object.fromEntries(Object.entries(p.options || {}).filter(([id]) => byId.has(id)))
+  return p
+}
 const profile = (row) => ({
-  ...JSON.parse(row.settings),
+  ...settings(JSON.parse(row.settings)),
   id: row.id,
   rev: row.rev,
   archived: !!row.archived,
@@ -37,20 +44,16 @@ const choices = () =>
       (bonusDay === date.split('-').map(Number).join('-') ? bonus : 0)
     return { id, name, avatar, protected: p, left: Math.max(0, daily - Math.floor(used / 60)) }
   })
-function validate(p) {
+function validate(input) {
+  const p = settings(input)
   check(
     text(p.name, 16) &&
       ['fox', 'bear', 'bunny', 'cat', 'frog', 'chick', 'panda', 'pig'].includes(p.avatar),
     '请填写昵称并选择头像',
   )
   check(
-    [p.minutes, p.weekend, p.rest, p.session, p.study, p.fun].every((n) => num(n)) &&
-      [1, 2].includes(p.level),
+    [p.minutes, p.weekend, p.rest, p.session, p.fun].every((n) => num(n)) && [1, 2].includes(p.level),
     '请检查时间与难度',
-  )
-  check(
-    p.words.length > 0 && p.words.length <= 12 && p.words.every((w) => text(w, 16)),
-    '请填写 1–12 张认字卡，每张最多 16 个字',
   )
   check(
     [p.hidden, p.known].every((a) => a.every(game)) &&
@@ -69,7 +72,7 @@ function validate(p) {
   )
   check(interval.test(p.from + '-' + p.until), '请检查开放时段')
   return Object.fromEntries(
-    'name avatar age words level minutes weekend session rest from until hidden known options denyNew week custom study fun blocked bonus bonusDay'
+    'name avatar age camera level minutes weekend session rest from until hidden known options denyNew week custom fun blocked bonus bonusDay'
       .split(' ')
       .map((k) => [k, p[k]]),
   )
@@ -184,7 +187,7 @@ export function player(op, b, c, push) {
         name: '小客人',
         avatar: 'chick',
         id: d.id,
-        words: ['太阳', '小猫', '苹果'],
+
         bonus: 0,
       },
       others: {},
@@ -251,12 +254,20 @@ export function player(op, b, c, push) {
     profile: profile(child),
     others,
     stars: stars(id),
-    badges: all("SELECT label FROM events WHERE child=? AND kind='badge'", id).map((r) => r.label),
+    badges: all("SELECT label FROM events WHERE child=? AND kind='badge'", id)
+      .map((r) => r.label)
+      .filter((k) => badges.has(k)),
     shop: all('SELECT * FROM shop'),
-    // Do not materialize unchanged drawings on every heartbeat.
+
     saves: all('SELECT slot,rev FROM saves WHERE child=?', id)
+      .filter((s) => slots.has(s.slot) || s.slot === 'skills')
       .filter((s) => b.id !== id || b.revs?.[s.slot] !== s.rev)
-      .map((s) => one('SELECT * FROM saves WHERE child=? AND slot=?', id, s.slot)),
+      .map((s) => {
+        const row = one('SELECT * FROM saves WHERE child=? AND slot=?', id, s.slot)
+        if (row.slot === 'skills' && row.value)
+          row.value = JSON.stringify(JSON.parse(row.value).filter((k) => badges.has(k)))
+        return row
+      }),
   }
 }
 export function manage(op, b, c, push) {
@@ -293,7 +304,7 @@ export function manage(op, b, c, push) {
         b.end || today(),
       ),
       progress: all(
-        "SELECT child,slot,updated,CASE WHEN slot LIKE '%-best' OR slot='skills' THEN value ELSE NULL END value FROM saves WHERE value IS NOT NULL",
+        "SELECT child,slot,updated,CASE WHEN slot LIKE '%best' OR slot='skills' THEN value ELSE NULL END value FROM saves WHERE value IS NOT NULL",
       ),
     }
   }

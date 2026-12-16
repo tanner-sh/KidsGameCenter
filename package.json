@@ -11,24 +11,21 @@
     "test:family": "node tests/family.mjs",
     "test:accounts": "node tests/accounts.mjs",
     "test:entry": "node tests/entry.mjs",
-    "game:create": "node scripts/game-create.mjs",
     "test:runtime": "node tests/runtime.mjs",
     "test:perf": "node tests/performance.mjs"
   },
   "dependencies": {
     "@lucide/vue": "^1.92.0",
+    "@mediapipe/tasks-vision": "^1.4.0",
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.0",
     "idb-keyval": "^6.3.0",
-    "matter-js": "^0.20.0",
-    "pixi.js": "^8.23.0",
     "qrcode": "^1.5.4",
     "three": "^0.187.0",
     "vue": "^3.5.47",
     "ws": "^8.23.2"
   },
   "devDependencies": {
-    "@types/matter-js": "^0.20.2",
     "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
     "@types/three": "^0.187.0",

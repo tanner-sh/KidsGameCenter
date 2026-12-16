@@ -3,6 +3,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
+  worker: { format: 'es' },
   build: { manifest: true },
   server: { proxy: { '/api': { target: 'http://127.0.0.1:18084', ws: true } } },
   plugins: [
@@ -35,7 +36,8 @@ export default defineConfig({
         ],
         runtimeCaching: [
           {
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/assets/'),
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/hands/')),
             handler: 'CacheFirst',
             options: {
               cacheName: 'forest-packs-v2',
@@ -44,7 +46,7 @@ export default defineConfig({
             },
           },
         ],
-        globPatterns: ['packs.json', '**/*.{js,css,html,png,svg,woff2,webp}'],
+        globPatterns: ['packs.json', '**/*.{js,css,html,png,svg,woff2,webp,mp3}'],
         navigateFallbackDenylist: [/^\/api/],
       },
     }),

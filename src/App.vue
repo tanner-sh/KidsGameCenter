@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import {
-  History,
-  Heart,
+  Hand,
+  Pointer,
+  Speech,
+  MessageCircleOff,
+  Leaf,
+  Trophy,
   LockKeyhole,
   Volume2,
   VolumeX,
@@ -11,18 +15,14 @@ import {
   Pause,
   Play,
   RotateCcw,
-  LayoutGrid,
-  Hand,
-  Palette,
-  Shapes,
 } from '@lucide/vue'
 import GameHost from './runtime/GameHost.vue'
-import { slotKey } from '../shared/catalog.mjs'
+
 import Animal from './Animal.vue'
-import Cover from './Cover.vue'
-import { mark, writeSlot } from './core/storage'
-import { silence, sound, note, speak } from './sdk/audio'
-import { covers, compatible, games, type Game } from './core/registry'
+import OrchardMenu from './OrchardMenu.vue'
+
+import { silence, sound, note, speak, voice, toggleVoice } from './sdk/audio'
+import { compatible, games, type Game } from './core/registry'
 import { sync, save, resetRound } from './core/sync'
 import {
   profile as p,
@@ -64,30 +64,14 @@ import { limits, tick } from './rules'
 
 const current = ref<Game>(),
   paused = ref(false),
-  category = ref('全部游戏'),
+  gesture = ref(false),
+  timed = ref(false),
   round = ref(0)
-const tabs = [
-  ['全部游戏', LayoutGrid],
-  ['动动手', Hand],
-  ['动动脑', Shapes],
-  ['小创作', Palette],
-  ...[...new Set(games.map((g) => g.category))]
-    .filter((c) => !['动动手', '动动脑', '小创作'].includes(c))
-    .map((c) => [c, LayoutGrid] as const),
-  ['收藏', Heart],
-  ['最近', History],
-] as const
-const visible = computed(() =>
-  category.value === '最近'
-    ? p.recent.map((id) => games.find((g) => g.id === id)).filter((g): g is Game => !!g && allowed(g.id))
-    : games.filter(
-        (g) =>
-          allowed(g.id) &&
-          (category.value === '全部游戏' ||
-            category.value === g.category ||
-            (category.value === '收藏' && p.favorites.includes(g.id))),
-      ),
-)
+const fruit = games[0]
+const available = computed(() => allowed(fruit.id))
+import { provide } from 'vue'
+import { optionsKey } from './games/fruit/options'
+provide(optionsKey, { gesture, timed, home })
 const clock = ref(Date.now()),
   today = computed(() => day(new Date(clock.value)))
 const status = computed(() => limits(p, totals(today.value), clock.value, today.value))
@@ -97,12 +81,11 @@ const remaining = computed(() =>
 watch(remaining, (n) => {
   if (n <= 0 && current.value && !status.value.reason) {
     home()
-    message.value = '这类游戏今天的时间用完啦'
+    message.value = '今天的游戏时间用完啦'
   }
 })
 watch(resetRound, () => round.value++)
 const locked = computed(() => !!status.value.reason)
-const host = ref<InstanceType<typeof GameHost>>()
 const loaded = ref(false)
 const active = computed(
   () => loaded.value && current.value && !paused.value && !rewards.value && !locked.value,
@@ -123,15 +106,7 @@ watch(round, () => {
   loaded.value = false
   error.value = false
 })
-async function restart() {
-  const g = current.value!
-  const name = host.value?.progressSlot() || 'progress'
-  if (g.slots[name] && g.slots[name] !== 'max') {
-    const slot = slotKey(g.id, difficulty(g.id), name)
-    mark(slot)
-    await writeSlot(p.id, slot, null)
-    if (current.value !== g) return
-  }
+function restart() {
   round.value++
   paused.value = false
 }
@@ -141,20 +116,17 @@ function toggleSound() {
   silence()
   note()
 }
-function favorite(id: string) {
-  mark('prefs')
-  p.favorites = p.favorites.includes(id) ? p.favorites.filter((x) => x !== id) : [...p.favorites, id]
-  save()
-  note(740)
-}
-function start(g: Game) {
+function start(air = false) {
+  const g = fruit
+  if (!available.value || (air && !p.camera)) return
+  gesture.value = air
   if (locked.value) return
   if (gameLimit(g.id) <= 0) {
-    message.value = '这类游戏今天的时间用完啦'
+    message.value = '今天的游戏时间用完啦'
     return
   }
-  if (offline.value && ready.value && (!g.offline || !downloaded.value.includes(g.id))) {
-    message.value = '请联网下载游戏后重试'
+  if (offline.value && ready.value && air && !downloaded.value.includes(g.id)) {
+    message.value = '请联网下载手势模型，或选择触屏切切'
     return
   }
   if (!compatible(g)) {
@@ -165,17 +137,16 @@ function start(g: Game) {
     message.value = g.orientation === 'portrait' ? '请竖屏打开' : '请横屏打开'
     return
   }
-  mark('prefs')
+
   const counts = (p.plays[today.value] ??= {})
   counts[g.id] = (counts[g.id] || 0) + 1
-  p.recent = [g.id, ...p.recent.filter((x) => x !== g.id)].slice(0, 12)
   save()
   loaded.value = false
   current.value = g
   paused.value = false
   error.value = false
   note()
-  speak(g.hint)
+  if (!air) speak('touch')
 }
 function home() {
   current.value = undefined
@@ -193,7 +164,7 @@ watch(
   () => p.id,
   () => {
     home()
-    category.value = '全部游戏'
+    timed.value = false
   },
 )
 watch(locked, (v) => {
@@ -237,7 +208,7 @@ onMounted(() => {
       records[id] = (records[id] || 0) + 1
       tick(p, clock.value)
       if (remaining.value === 60 || remaining.value === 300)
-        speak('还有' + remaining.value / 60 + '分钟')
+        speak(remaining.value === 60 ? 'minute' : 'five')
       save()
     }
   }, 1000)
@@ -251,85 +222,64 @@ onMounted(() => {
 </script>
 <template>
   <div v-if="!current" class="lobby" :inert="locked || rewards">
-    <div class="scenery"><i></i><b></b></div>
+    <OrchardMenu :active="!locked && !rewards" />
     <main>
       <header>
-        <button class="brand" @click="rewards = true">
-          <Animal :kind="p.avatar" wink />
-          <h1>森林<span>游乐园</span></h1>
+        <button class="player" @click="rewards = true">
+          <Animal :kind="p.avatar" wink /><span
+            >{{ p.name }} · ⭐ {{ stars }}<small>我的奖励</small></span
+          >
         </button>
         <div class="time"><Timer />{{ Math.ceil(remaining / 60) }} 分钟</div>
+        <button
+          class="circle"
+          aria-label="语音"
+          title="语音提示"
+          :aria-pressed="voice"
+          @click="toggleVoice"
+        >
+          <Speech v-if="voice" /><MessageCircleOff v-else />
+        </button>
         <button class="circle" aria-label="声音" @click="toggleSound">
           <Volume2 v-if="sound" /><VolumeX v-else />
         </button>
-        <button class="circle" aria-label="家长中心" @click="manage()"><LockKeyhole /></button>
+        <button class="circle" aria-label="家长中心" @click="manage"><LockKeyhole /></button>
       </header>
-      <div
-        style="display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap"
-      >
-        <button @click="rewards = true">{{ p.name }} · ⭐ {{ stars }} · 我的奖励</button
-        ><span v-if="offline">离线游玩</span
-        ><button v-if="message" @click="message = ''">{{ message }} ×</button>
-      </div>
-      <nav>
-        <button
-          v-for="[name, icon] in tabs"
-          :key="name"
-          :class="{ sel: name === category }"
-          @click="
-            () => {
-              category = name
-              note(420)
-            }
-          "
-        >
-          <component :is="icon" />{{ name }}
-        </button>
-      </nav>
-      <section class="gallery">
-        <article v-for="g in visible" :key="g.id">
-          <button
-            class="tile"
-            @click="start(g)"
-            :title="g.age + ' 岁以上' + (g.multiplayer ? ' · 多人' : '')"
-          >
-            <div class="art" :style="{ backgroundColor: g.bg }">
-              <img
-                v-if="covers['../games/' + g.id + '/cover.webp']"
-                :src="covers['../games/' + g.id + '/cover.webp']"
-                alt=""
-                style="width: 100%; height: 100%; object-fit: contain"
-              /><Cover v-else :id="g.id" :kind="g.kind" />
-            </div>
-            <div class="caption">
-              {{ g.name }}<span><Play fill="white" /></span>
-            </div>
-          </button>
-          <button
-            class="heart"
-            :class="{ loved: p.favorites.includes(g.id) }"
-            :aria-label="'收藏' + g.name"
-            @click="favorite(g.id)"
-          >
-            <Heart />
-          </button>
-        </article>
+      <section class="intro">
+        <h1>水果<span>风暴</span></h1>
+        <b class="english">FRUIT STORM</b>
+        <template v-if="available">
+          <div class="modes">
+            <button :aria-pressed="!timed" @click="timed = false"><Leaf />欢乐果园</button>
+            <button :aria-pressed="timed" @click="timed = true"><Trophy />60 秒挑战</button>
+          </div>
+          <div class="choices">
+            <button class="tile" @click="start(false)"><Pointer />触屏切切</button>
+            <button v-if="p.camera" class="air" @click="start(true)"><Hand />隔空切切</button>
+          </div>
+          <p>
+            {{ offline ? '离线游玩 · ' : ''
+            }}{{ timed ? '最后 10 秒，水果加倍！' : '慢慢玩，漏掉水果也没关系' }}
+          </p>
+        </template>
+        <p v-else>游戏暂未开放</p>
+        <button class="notice" v-if="message" @click="message = ''">{{ message }} ×</button>
       </section>
-      <div class="empty" v-if="!visible.length">
-        <Animal kind="bunny" />{{
-          category === '收藏'
-            ? '点一下游戏上的爱心，就能收藏啦'
-            : category === '最近'
-              ? '玩过的游戏会出现在这里'
-              : '这里暂时没有游戏'
-        }}
-      </div>
     </main>
   </div>
   <div v-else class="game" :style="{ background: current.bg }" @contextmenu.prevent>
     <header>
       <button class="circle" aria-label="回到大厅" @click="home"><House /></button>
-      <h2>{{ current.name }}</h2>
+      <h2>{{ timed ? '60 秒挑战' : '欢乐果园' }}</h2>
+      <button
+        class="circle"
+        aria-label="语音"
+        title="语音提示"
+        :aria-pressed="voice"
+        @click="toggleVoice"
+      >
+        <Speech v-if="voice" /><MessageCircleOff v-else />
+      </button>
       <div class="time"><Timer />{{ Math.ceil(remaining / 60) }} 分钟</div>
       <button class="circle" aria-label="声音" @click="toggleSound">
         <Volume2 v-if="sound" /><VolumeX v-else />
@@ -338,7 +288,6 @@ onMounted(() => {
     </header>
     <div class="stage" :inert="!active">
       <GameHost
-        ref="host"
         :game="current"
         :key="current.id + '-' + round + '-' + difficulty(current.id)"
         :paused="!active"
@@ -381,7 +330,7 @@ onMounted(() => {
         {{ g.name }} ·
         {{ Math.ceil(((p.usage[day()]?.[g.id] || 0) + (p.others[day()]?.[g.id] || 0)) / 60) }} 分钟
       </div>
-      <p>{{ badges.join(' · ') || '完成拼图可以获得徽章哦' }}</p>
+      <p>{{ badges.join(' · ') || '切开第一个水果就能获得徽章哦' }}</p>
       <button
         class="secondary"
         v-for="i in shop"
@@ -397,3 +346,178 @@ onMounted(() => {
     </div>
   </div>
 </template>
+<style scoped>
+.lobby {
+  background: linear-gradient(#67d5fb, #dffff5 63%, #acef8a);
+  overflow: hidden;
+}
+main {
+  pointer-events: none;
+  position: relative;
+  height: 100dvh;
+  padding: max(12px, env(safe-area-inset-top)) 0;
+  display: flex;
+  flex-direction: column;
+  width: 94%;
+}
+button,
+.time {
+  pointer-events: auto;
+}
+.player,
+.modes,
+.choices,
+.modes button,
+.choices button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.player {
+  background: #fffff1;
+  border-radius: 50px;
+  padding: 3px 17px 3px 5px;
+  gap: 7px;
+  margin-right: auto;
+  box-shadow: 0 4px #20646022;
+  font-size: clamp(12px, 2vmin, 17px);
+  max-width: 40%;
+}
+.player span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.player svg {
+  width: clamp(34px, 7vmin, 58px);
+  flex: none;
+}
+small {
+  display: block;
+  font-size: 0.78em;
+}
+.intro {
+  margin: auto;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: clamp(12px, 3.4vmin, 32px);
+  padding-bottom: 7vh;
+}
+h1 {
+  font-size: min(14vmin, 13vw, 142px);
+  line-height: 1.2;
+  color: #07694f;
+  transform: rotate(-5deg);
+  filter: drop-shadow(0 0.06em #114c42) drop-shadow(0 0.06em #26867944);
+  -webkit-text-stroke: 0.09em white;
+  text-shadow: none;
+  letter-spacing: 0.02em;
+  font-weight: 1000;
+}
+h1 span {
+  color: #ff622c;
+}
+.english {
+  transform: rotate(-5deg);
+  background: #125842;
+  color: #fff5b1;
+  padding: 0.3em 1.7em;
+  border-radius: 6px 6px 22px 22px;
+  letter-spacing: 0.28em;
+  font: 1000 clamp(12px, 2.6vmin, 26px) system-ui;
+  margin-top: -4vmin;
+  letter-spacing: 0.23em;
+}
+.modes {
+  padding: 5px;
+  background: #fffeef;
+  border-radius: 40px;
+  margin-top: 2vh;
+  box-shadow: 0 4px #24604926;
+}
+.modes button {
+  padding: 0.65em 1em;
+  gap: 0.3em;
+  border-radius: 32px;
+  color: #397863;
+  font-size: clamp(14px, 2.4vmin, 24px);
+}
+.modes [aria-pressed='true'] {
+  background: #127454;
+  color: white;
+}
+.choices {
+  gap: 3vmin;
+}
+.choices button {
+  color: white;
+  font-size: clamp(18px, 4vmin, 42px);
+  gap: 0.35em;
+  border-radius: 1em;
+  padding: 0.66em 0.92em;
+  background: linear-gradient(#ff9851, #f45021);
+  box-shadow:
+    0 0.17em #b43316,
+    0 0.4em 0.5em #68451736,
+    inset 0 0.09em #ffffff66;
+  border: 0.105em solid white;
+  text-shadow: 0 2px #80241655;
+}
+.choices .air {
+  background: linear-gradient(#897cff, #573bcf);
+  box-shadow:
+    0 0.17em #3a2588,
+    0 0.4em 0.5em #45226833,
+    inset 0 0.09em #ffffff66;
+}
+.intro p {
+  color: #144e3d;
+  background: #fffde5df;
+  padding: 0.45em 1em;
+  border-radius: 22px;
+  margin-top: 0.6em;
+  font-size: clamp(13px, 2.1vmin, 20px);
+}
+@media (max-height: 520px) {
+  .intro {
+    padding: 0;
+    gap: 9px;
+  }
+  h1 {
+    font-size: 13vh;
+  }
+  .modes {
+    margin: 0;
+  }
+  .intro p {
+    display: none;
+  }
+  .player svg {
+    width: 32px;
+  }
+  .circle,
+  .time {
+    height: 38px;
+    min-width: 38px;
+  }
+}
+@media (max-width: 420px) {
+  .time {
+    font-size: 11px;
+    padding: 0 7px;
+  }
+  .time svg {
+    display: none;
+  }
+  .choices button {
+    padding: 0.8em 0.6em;
+  }
+  .player {
+    padding-right: 8px;
+  }
+  .game h2 {
+    font-size: 13px;
+  }
+}
+</style>

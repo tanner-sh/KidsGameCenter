@@ -8,10 +8,10 @@ export interface Game {
   order: number
   hint: string
   version: string
-  engine: 'vue' | 'canvas' | 'pixi' | 'three' | 'physics' | 'custom'
+  engine: 'vue' | 'canvas' | 'three' | 'custom'
   age: number
   orientation: 'any' | 'landscape' | 'portrait'
-  input: ('touch' | 'mouse' | 'keyboard' | 'gamepad')[]
+  input: ('touch' | 'mouse' | 'keyboard' | 'gamepad' | 'gesture')[]
   difficulty: number[]
   offline: boolean
   multiplayer: boolean
@@ -29,12 +29,7 @@ export const slotInfo = registry.slots as Map<
   string,
   { game: Game; type: string; name: string; level: number }
 >
-export const slots = ['prefs', 'skills', ...slotInfo.keys()]
-export const covers = import.meta.glob<string>('../games/*/cover.webp', {
-  eager: true,
-  import: 'default',
-  query: '?url',
-})
+export const slots = ['skills', ...slotInfo.keys()]
 export function compatible(game: Game) {
   // WebKit can hide hardware hints even after a successful pointer interaction.
   if (game.input.includes('touch') && game.input.includes('mouse') && 'PointerEvent' in window)

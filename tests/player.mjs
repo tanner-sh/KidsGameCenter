@@ -30,8 +30,8 @@ export async function player() {
     const admin = await browser.newPage()
     await f.post(admin, 'login', { name: 'admin', password: f.password })
     await f.pair(admin, page, id)
-    async function start(title) {
-      await page.locator('.tile').filter({ hasText: title }).click()
+    async function start() {
+      await page.locator('.tile').click()
       await page.waitForSelector('.game-host[data-load-ms]')
     }
     return { ...f, admin, id, page, close, errors, click, start }
