@@ -27,10 +27,13 @@ try {
   await pair(parent, pageA, childId)
   await pair(parent, pageB, childId)
 
-  // 1. 本地亲子合作模式 + 掷骰子 + 存档恢复
+  // 1. 本地亲子合作模式 + 选飞船/主题 + 掷骰子 + 存档恢复
   await pageA.goto(url)
-  await pageA.getByRole('button', { name: /太空飞行棋/ }).click()
+  assert.ok(await pageA.evaluate(() => document.body.scrollWidth <= innerWidth))
+  await pageA.getByRole('button', { name: /进入太空站/ }).click()
   await pageA.getByText('小飞船大冒险').waitFor()
+  await pageA.getByRole('button', { name: /小飞碟/ }).click()
+  await pageA.getByRole('button', { name: /糖果土星/ }).click()
   await pageA.getByRole('button', { name: /亲子合作/ }).click()
   await pageA.getByRole('button', { name: /发射出发/ }).click()
   await pageA.locator('.space-board').waitFor()
@@ -39,7 +42,7 @@ try {
   await pageA.waitForTimeout(1400)
   // 退出再进应显示继续上次冒险
   await pageA.getByLabel('回到大厅', { exact: true }).first().click()
-  await pageA.getByRole('button', { name: /太空飞行棋/ }).click()
+  await pageA.getByRole('button', { name: /进入太空站/ }).click()
   await pageA.getByRole('button', { name: /继续上次的太空冒险/ }).waitFor()
 
   // 2. 两台设备在线联机房间
@@ -50,7 +53,7 @@ try {
   assert.match(roomCode, /^\d{4}$/)
 
   await pageB.goto(url)
-  await pageB.getByRole('button', { name: /太空飞行棋/ }).click()
+  await pageB.getByRole('button', { name: /进入太空站/ }).click()
   await pageB.getByRole('button', { name: /联机房间/ }).click()
   await pageB.getByLabel('输入 4 位房间号').fill(roomCode)
   await pageB.getByRole('button', { name: '加入', exact: true }).click()

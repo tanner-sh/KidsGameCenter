@@ -1,67 +1,72 @@
-import { sound, voice, note, fanfare } from '../../sdk/audio'
+import {
+  marimba,
+  chime,
+  woodClick,
+  whoosh,
+  boing,
+  fanfare,
+  speak,
+  silence,
+} from '../../sdk/audio'
 
-let ctx: AudioContext | undefined
-function ac() {
-  if (!sound.value || typeof AudioContext === 'undefined') return undefined
-  ctx ??= new AudioContext()
-  if (ctx.state === 'suspended') void ctx.resume()
-  return ctx
+// 自然木质骰子翻滚声：轻微随机音高的木块轻敲
+export function diceTick(i = 0) {
+  woodClick(620 + (i % 3) * 90 + Math.random() * 60, 0.11)
 }
 
-function tone(freq: number, dur = 0.12, type: OscillatorType = 'sine', gain = 0.16, slide?: number, delay = 0) {
-  const c = ac()
-  if (!c) return
-  const t = c.currentTime + delay
-  const o = c.createOscillator()
-  const g = c.createGain()
-  o.type = type
-  o.frequency.setValueAtTime(freq, t)
-  if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur)
-  g.gain.setValueAtTime(0.001, t)
-  g.gain.linearRampToValueAtTime(gain, t + 0.015)
-  g.gain.exponentialRampToValueAtTime(0.001, t + dur)
-  o.connect(g).connect(c.destination)
-  o.start(t)
-  o.stop(t + dur + 0.02)
-}
-
-export function diceTick() {
-  tone(380 + Math.random() * 240, 0.045, 'triangle', 0.1)
-}
-
+// 骰子落定：五声音阶温暖木琴 + 掷出 6 时加星光风铃
 export function diceLand(n: number) {
-  const scale = [392, 440, 494, 523, 587, 659]
-  tone(scale[(n - 1) % 6], 0.18, 'triangle', 0.2)
-  if (n === 6) tone(880, 0.22, 'sine', 0.18, 1046, 0.08)
+  const pentatonic = [392, 440, 523.25, 587.33, 659.25, 783.99]
+  const f = pentatonic[(n - 1) % 6]
+  marimba(f, 0.28, 0.16)
+  if (n === 6) {
+    chime(f * 2, 0.42, 0.1, 0.06)
+    chime(f * 2.5, 0.45, 0.08, 0.13)
+  }
 }
 
+// 小飞船发射：柔和气浪 + 上升木琴三连音
 export function takeoffSfx() {
-  tone(260, 0.28, 'sine', 0.18, 780)
-  tone(520, 0.22, 'triangle', 0.12, 1040, 0.07)
+  whoosh(300, 1750, 0.32, 0.14)
+  marimba(392, 0.22, 0.13, 0.04)
+  marimba(523.25, 0.24, 0.14, 0.11)
+  chime(783.99, 0.36, 0.09, 0.18)
 }
 
+// 飞船逐格跳动：清脆圆润的五声木琴台阶
 export function hopSfx(step = 0) {
-  const notes = [440, 494, 523, 587, 659, 784]
-  tone(notes[step % notes.length], 0.09, 'sine', 0.15)
+  const scale = [440, 493.88, 523.25, 587.33, 659.25, 783.99, 880]
+  marimba(scale[step % scale.length], 0.15, 0.13)
 }
 
+// 同色加速 / 虫洞跃迁：星光风铃琶音 + 柔和穿梭风声
 export function boostSfx() {
-  tone(523, 0.14, 'triangle', 0.16, 659, 0)
-  tone(659, 0.14, 'triangle', 0.16, 784, 0.08)
-  tone(784, 0.22, 'sine', 0.18, 1175, 0.16)
+  whoosh(520, 2400, 0.36, 0.13)
+  ;[587.33, 783.99, 1046.5, 1318.5].forEach((f, i) => chime(f, 0.38, 0.09, i * 0.065))
 }
 
+// 神秘奇遇盲盒 / 超级推进 / 能量护盾
+export function magicSfx() {
+  ;[659.25, 880, 1174.66, 1567.98].forEach((f, i) => chime(f, 0.42, 0.095, i * 0.06))
+}
+
+// 亲子太空击掌
+export function highFiveSfx() {
+  woodClick(920, 0.16, 0)
+  marimba(523.25, 0.22, 0.14, 0.04)
+  marimba(659.25, 0.24, 0.14, 0.1)
+  chime(1046.5, 0.4, 0.1, 0.16)
+}
+
+// 柔和碰碰船：俏皮弹簧声，不吓到小朋友
 export function bumpSfx() {
-  // 柔和搞笑的滑音，不吓到小朋友
-  tone(520, 0.16, 'sine', 0.15, 240, 0)
-  tone(320, 0.18, 'triangle', 0.12, 190, 0.12)
+  boing(440, 195, 0.32, 0.14)
 }
 
+// 飞船安全抵达太空站
 export function goalSfx() {
-  tone(523, 0.15, 'triangle', 0.18, undefined, 0)
-  tone(659, 0.15, 'triangle', 0.18, undefined, 0.1)
-  tone(784, 0.18, 'triangle', 0.18, undefined, 0.2)
-  tone(1046, 0.35, 'sine', 0.2, undefined, 0.3)
+  ;[523.25, 659.25, 783.99, 1046.5].forEach((f, i) => marimba(f, 0.32, 0.15, i * 0.085))
+  chime(1567.98, 0.55, 0.1, 0.28)
 }
 
 export function winSfx() {
@@ -69,32 +74,14 @@ export function winSfx() {
 }
 
 export function tapSfx() {
-  note(560, 0.09)
+  marimba(587.33, 0.16, 0.11)
 }
 
-let lastTalk = 0
-export function say(text: string, urgent = false) {
-  if (!sound.value || !voice.value) return
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
-  const now = Date.now()
-  if (!urgent && now - lastTalk < 1200) return
-  lastTalk = now
-  try {
-    window.speechSynthesis.cancel()
-    const u = new SpeechSynthesisUtterance(text)
-    u.lang = 'zh-CN'
-    u.rate = 1.02
-    u.pitch = 1.18
-    window.speechSynthesis.speak(u)
-  } catch {
-    /* 忽略不支持语音合成的环境 */
-  }
+// 使用项目预录制的自然人声语音，不再使用机械化浏览器朗读
+export function voiceCue(kind: 'great' | 'gold' | 'again' | 'finish' | 'combo') {
+  speak(kind)
 }
 
 export function stopSay() {
-  try {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel()
-  } catch {
-    /* noop */
-  }
+  silence()
 }

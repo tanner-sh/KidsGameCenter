@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
-import { Rocket, Users, HeartHandshake, Wifi, Sparkles, Play, RotateCcw, Plus, X } from '@lucide/vue'
+import { Rocket, Users, HeartHandshake, Wifi, Sparkles, Play, RotateCcw, Plus, X, Zap } from '@lucide/vue'
 import { useGame, type PlayProps } from '../../sdk'
 import { profile, offline } from '../../core/profile'
 import { request } from '../../client'
 import Animal from '../../Animal.vue'
-import Board, { PALETTE, type PlayerView } from './Board.vue'
+import Board, { PALETTE, THEME_STYLES, SHIP_META, type PlayerView } from './Board.vue'
 import Dice from './Dice.vue'
 import * as L from '../../../shared/ludo.mjs'
 import {
@@ -14,11 +14,13 @@ import {
   takeoffSfx,
   hopSfx,
   boostSfx,
+  magicSfx,
+  highFiveSfx,
   bumpSfx,
   goalSfx,
   winSfx,
   tapSfx,
-  say,
+  voiceCue,
   stopSay,
 } from './sfx'
 
@@ -26,13 +28,18 @@ type LudoState = {
   version: number
   level: number
   mode: 'race' | 'coop'
+  theme?: string
   seed: number
   players: {
     color: number
     name: string
     avatar: string
+    ship?: string
     ai: number
     pos: number[]
+    shield?: boolean[]
+    stars?: number
+    boost?: boolean
     rank: number
     stuck: number
   }[]
@@ -45,15 +52,17 @@ type LudoState = {
   moves: number
   result: { coop?: boolean; order: number[] } | null
 }
+
 type RoomView = {
   code: string
   host: boolean
   level: number
   mode: 'race' | 'coop'
+  theme?: string
   status: 'waiting' | 'playing'
   seq: number
   events: any[]
-  members: { index: number; name: string; avatar: string; ai: number; mine: boolean }[]
+  members: { index: number; name: string; avatar: string; ship?: string; ai: number; mine: boolean }[]
   mySeats: number[]
   state: LudoState | null
 }
@@ -65,6 +74,8 @@ const screen = ref<'setup' | 'room' | 'play'>('setup')
 const playType = ref<'solo' | 'local' | 'coop' | 'online'>('solo')
 const level = ref<number>(props.level === 2 ? 2 : 1)
 const count = ref<number>(2)
+const myShip = ref<string>('rocket')
+const theme = ref<string>('cosmos')
 const joinCode = ref('')
 const err = ref('')
 
@@ -79,6 +90,7 @@ const rolling = ref(false)
 const animating = ref(false)
 const nudge = ref(false)
 const banner = ref('点骰子，出发去太空站！')
+const toast = ref('')
 const bumping = ref<string | null>(null)
 const boosting = ref<string | null>(null)
 const achievedWin = ref(false)
@@ -90,18 +102,19 @@ let roomPoll: (() => void) | undefined
 let aiTimer: (() => void) | undefined
 let autoMoveTimer: (() => void) | undefined
 let idleTimer: (() => void) | undefined
+let toastTimer: (() => void) | undefined
 let alive = true
 
 const BOTS = [
-  { name: '太空熊', avatar: 'bear' },
-  { name: '月兔号', avatar: 'bunny' },
-  { name: '星际猫', avatar: 'cat' },
-  { name: '小熊猫', avatar: 'panda' },
+  { name: '太空熊', avatar: 'bear', ship: 'ufo' },
+  { name: '月兔号', avatar: 'bunny', ship: 'whale' },
+  { name: '星际猫', avatar: 'cat', ship: 'comet' },
+  { name: '小熊猫', avatar: 'panda', ship: 'rocket' },
 ]
 const KIDS = [
-  { name: '小伙伴', avatar: 'bunny' },
-  { name: '星际兔', avatar: 'cat' },
-  { name: '太空熊', avatar: 'bear' },
+  { name: '小伙伴', avatar: 'bunny', ship: 'ufo' },
+  { name: '星际兔', avatar: 'cat', ship: 'whale' },
+  { name: '太空熊', avatar: 'bear', ship: 'comet' },
 ]
 
 const currentPlayer = computed(() => (state.value ? state.value.players[state.value.turn] : null))
@@ -117,7 +130,22 @@ const isMyTurn = computed(() => {
   return true
 })
 const canRoll = computed(() => isMyTurn.value && state.value?.phase === 'roll' && !rolling.value)
+const canBoost = computed(
+  () => canRoll.value && (currentPlayer.value?.stars || 0) >= L.BOOST_COST && !currentPlayer.value?.boost,
+)
 const canPick = computed(() => isMyTurn.value && state.value?.phase === 'move' && movable.value.length > 0)
+
+function shipIcon(id?: string) {
+  return SHIP_META.find((s) => s.id === id)?.icon || '🚀'
+}
+
+function showToast(text: string, ms = 1700) {
+  toastTimer?.()
+  toast.value = text
+  toastTimer = game.clock.delay(() => {
+    toast.value = ''
+  }, ms)
+}
 
 function clearTimers() {
   aiTimer?.()
@@ -136,12 +164,11 @@ function wait(ms: number) {
 }
 
 function syncDisplay(s: LudoState) {
-  displayPlayers.value = s.players.map((p: any) => ({ ...p, pos: [...p.pos] }))
-}
-
-function setBanner(text: string, speakText?: string) {
-  banner.value = text
-  if (speakText) say(speakText)
+  displayPlayers.value = s.players.map((p) => ({
+    ...p,
+    pos: [...p.pos],
+    shield: [...(p.shield || p.pos.map(() => false))],
+  }))
 }
 
 function persist() {
@@ -158,8 +185,9 @@ async function handleDone(s: LudoState) {
   if (achievedWin.value) return
   achievedWin.value = true
   winSfx()
+  voiceCue('finish')
   if (s.mode === 'coop') {
-    setBanner('太棒啦！全员一起回到太空站！', '太棒啦！大家一起回到太空站啦！')
+    banner.value = '太棒啦！全员一起回到太空站！'
     game.achievements.emit('太空合作')
     const prevCoop = (game.storage.read<number>('coopbest') || 0) + 1
     void game.storage.save('coopbest', prevCoop)
@@ -168,7 +196,7 @@ async function handleDone(s: LudoState) {
     const winnerIdx = s.result?.order?.[0] ?? 0
     const winner = s.players[winnerIdx]
     const iWon = room.value ? room.value.mySeats.includes(winnerIdx) : winner.ai === 0
-    setBanner(`${winner.name} 到达太空站啦！`, `${winner.name} 获胜啦，真棒！`)
+    banner.value = `${winner.name} 到达太空站啦！`
     if (iWon) {
       game.achievements.emit('星际首胜')
       const wins = (game.storage.read<number>('winsbest') || 0) + 1
@@ -182,34 +210,39 @@ async function handleDone(s: LudoState) {
   persist()
 }
 
-// 逐步播放动画事件，让 3-5 岁孩子清晰看到每一步
+// 逐步播放动画事件，配合自然木琴/风铃音效与奇遇气泡
 async function playEvents(prev: LudoState | null, next: LudoState, events: any[]) {
   animating.value = true
   clearTimers()
   if (prev) syncDisplay(prev)
   else syncDisplay(next)
 
-  const NUMS = ['', '一', '二', '三', '四', '五', '六']
   for (const ev of events) {
     if (!alive || game.signal.aborted) return
-    if (ev.t === 'roll') {
+    if (ev.t === 'boostReady') {
+      magicSfx()
+      showToast('⚡ 超级推进已开启！必出 4–6 点！')
+      banner.value = '超级推进就绪，点骰子起飞！'
+      await wait(320)
+    } else if (ev.t === 'roll') {
       rolling.value = true
       for (let i = 0; i < 6; i++) {
         diceFace.value = 1 + ((i + ev.n) % 6)
-        diceTick()
+        diceTick(i)
         await wait(65)
       }
       rolling.value = false
       diceFace.value = ev.n
       diceLand(ev.n)
       const who = next.players[ev.p]?.name || ''
-      setBanner(`${who} 掷出了 ${ev.n}！`, NUMS[ev.n])
+      banner.value = ev.super ? `⚡ ${who} 超级掷出了 ${ev.n}！` : `${who} 掷出了 ${ev.n}！`
+      if (ev.n === 6) voiceCue('great')
       await wait(240)
     } else if (ev.t === 'takeoff') {
       takeoffSfx()
       game.achievements.emit('星际起航')
       if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = 0
-      setBanner('小飞船发射起飞咯！', '起飞咯')
+      banner.value = '小飞船发射起飞，获得 +1 ⚡！'
       await wait(320)
     } else if (ev.t === 'step') {
       const cur = displayPlayers.value[ev.p]
@@ -225,7 +258,7 @@ async function playEvents(prev: LudoState | null, next: LudoState, events: any[]
           }
           cur.pos[ev.i] = pos
           hopSfx(k)
-          await wait(165)
+          await wait(160)
         }
         cur.pos[ev.i] = ev.to
       }
@@ -233,21 +266,59 @@ async function playEvents(prev: LudoState | null, next: LudoState, events: any[]
       boostSfx()
       boosting.value = `${ev.p}-${ev.i}`
       if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = ev.to
-      setBanner('同色星际加速，向前跳！', '星际加速')
-      await wait(360)
+      showToast('✨ 同色星际加速，向前跳 4 格！')
+      banner.value = '同色星际加速！'
+      await wait(380)
       boosting.value = null
     } else if (ev.t === 'fly') {
       boostSfx()
+      voiceCue('combo')
       game.achievements.emit('虫洞跃迁')
       boosting.value = `${ev.p}-${ev.i}`
       if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = ev.to
-      setBanner('虫洞大飞跃！咻——', '虫洞飞跃')
-      await wait(440)
+      showToast('🌀 虫洞大飞跃！咻——')
+      banner.value = '穿过太空虫洞啦！'
+      await wait(460)
       boosting.value = null
+    } else if (ev.t === 'star') {
+      magicSfx()
+      showToast('⚡ 收集到能量星 +1！', 1300)
+      await wait(280)
+    } else if (ev.t === 'mystery') {
+      magicSfx()
+      voiceCue('gold')
+      boosting.value = `${ev.p}-${ev.i}`
+      if (ev.kind === 'rocket') {
+        showToast('🚀 太空奇遇：火箭喷射 +3 格！')
+        if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = ev.to
+      } else if (ev.kind === 'shield') {
+        showToast('🛡️ 太空奇遇：获得能量泡泡护盾！')
+        const cur = displayPlayers.value[ev.p]
+        if (cur?.shield) cur.shield[ev.i] = true
+      } else if (ev.kind === 'stars') {
+        showToast('🌟 幸运星雨：+2 ⚡ 再掷一次！')
+      } else {
+        showToast('🛸 UFO 顺风车：瞬间前移 +5 格！')
+        if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = ev.to
+      }
+      await wait(520)
+      boosting.value = null
+    } else if (ev.t === 'highfive') {
+      highFiveSfx()
+      voiceCue('great')
+      boosting.value = `${ev.p}-${ev.i}`
+      showToast('🤝 亲子太空击掌！双方 +1 ⚡ 且前进 +2 格！')
+      if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = ev.to
+      await wait(480)
+      boosting.value = null
+    } else if (ev.t === 'shieldBlock') {
+      magicSfx()
+      showToast('🛡️ 能量护盾挡住了碰碰船！')
+      await wait(420)
     } else if (ev.t === 'capture') {
       bumpSfx()
       bumping.value = `${ev.victim}-${ev.k}`
-      setBanner('哎呀碰碰船，飞回停机坪啦！', '碰碰船回家咯')
+      showToast('💫 哎呀碰碰船，飞回停机坪啦！')
       await wait(340)
       if (displayPlayers.value[ev.victim]) displayPlayers.value[ev.victim].pos[ev.k] = L.HANGAR
       await wait(240)
@@ -255,23 +326,25 @@ async function playEvents(prev: LudoState | null, next: LudoState, events: any[]
     } else if (ev.t === 'bounced') {
       bumpSfx()
       bumping.value = `${ev.p}-${ev.i}`
-      setBanner('遇到双飞船护盾，弹回停机坪啦！')
+      showToast('🛡️ 遇到双飞船护盾，弹回停机坪啦！')
       await wait(360)
       if (displayPlayers.value[ev.p]) displayPlayers.value[ev.p].pos[ev.i] = L.HANGAR
       bumping.value = null
     } else if (ev.t === 'goal') {
       goalSfx()
-      setBanner('耶！一架小飞船回到太空站啦！', '回到太空站啦')
-      await wait(420)
+      voiceCue('great')
+      showToast('🎉 一架小飞船回到太空站啦！')
+      await wait(460)
     } else if (ev.t === 'pass') {
-      setBanner('没有能飞的船，换下一位！')
-      await wait(380)
+      banner.value = '没有能飞的船，换下一位！'
+      await wait(360)
     } else if (ev.t === 'triple') {
-      setBanner('连掷三个 6，休息一回合！')
-      await wait(450)
+      banner.value = '连掷三个 6，休息一回合！'
+      await wait(440)
     } else if (ev.t === 'again') {
-      setBanner('奖励再掷一次！', '再掷一次')
-      await wait(260)
+      voiceCue('again')
+      banner.value = '奖励再掷一次！'
+      await wait(240)
     }
   }
 
@@ -301,7 +374,7 @@ function updateTurnPrompt() {
     return
   }
   if (s.phase === 'roll') {
-    banner.value = `轮到 ${p.name} 啦，点骰子！`
+    banner.value = p.boost ? `⚡ 超级推进就绪，点骰子！` : `轮到 ${p.name} 啦，点骰子！`
   } else {
     banner.value = `点一架发光的小飞船！`
   }
@@ -313,15 +386,13 @@ function scheduleTurnHelpers() {
   if (!s || s.phase === 'done' || animating.value) return
   const p = s.players[s.turn]
 
-  // 电脑回合
   if (p.ai > 0) {
     aiTimer = game.clock.delay(() => {
       void runAiStep()
-    }, s.phase === 'roll' ? 680 : 520)
+    }, s.phase === 'roll' ? 660 : 500)
     return
   }
 
-  // 非本机玩家（联机中等待对方）
   if (room.value && !room.value.mySeats.includes(s.turn)) return
 
   // 幼儿友好：小星星难度下只有 1 架可走，或所有可走飞船都在停机坪时自动起飞
@@ -336,12 +407,29 @@ function scheduleTurnHelpers() {
     }
   }
 
-  // 8 秒未操作：轻声提醒并放大跳动提示
   idleTimer = game.clock.delay(() => {
     nudge.value = true
-    if (s.phase === 'roll') say('点大骰子发射吧')
-    else say('点发光的小飞船')
   }, 8000)
+}
+
+async function activateBoost() {
+  if (!canBoost.value || !state.value) return
+  clearTimers()
+  if (room.value) {
+    try {
+      const prev = L.clone(state.value)
+      const nextRoom = (await request('ludo', { action: 'boost', code: room.value.code })) as RoomView
+      applyRoom(nextRoom, prev)
+    } catch (e: any) {
+      err.value = e.message || '操作失败'
+    }
+    return
+  }
+  const prev = L.clone(state.value)
+  const next = L.clone(state.value)
+  const ev = L.useBoost(next)
+  await playEvents(prev, next, ev)
+  persist()
 }
 
 async function doRoll() {
@@ -420,24 +508,28 @@ function startLocal() {
   achievedWin.value = false
   const isCoop = playType.value === 'coop'
   const isSolo = playType.value === 'solo'
-  const players = [{ name: profile.name, avatar: profile.avatar, ai: 0 }]
+  const players = [{ name: profile.name, avatar: profile.avatar, ship: myShip.value, ai: 0 }]
   for (let i = 1; i < count.value; i++) {
     if (isSolo) {
       const bot = BOTS[(i - 1) % BOTS.length]
-      players.push({ name: bot.name, avatar: bot.avatar, ai: level.value === 1 ? 1 : 2 })
+      players.push({ name: bot.name, avatar: bot.avatar, ship: bot.ship, ai: level.value === 1 ? 1 : 2 })
     } else {
       const kid = KIDS[(i - 1) % KIDS.length]
-      players.push({ name: `${kid.name}${i + 1}`, avatar: kid.avatar, ai: 0 })
+      players.push({ name: `${kid.name}${i + 1}`, avatar: kid.avatar, ship: kid.ship, ai: 0 })
     }
   }
-  const s = L.create({ level: level.value, mode: isCoop ? 'coop' : 'race', players }) as LudoState
+  const s = L.create({
+    level: level.value,
+    mode: isCoop ? 'coop' : 'race',
+    theme: theme.value,
+    players,
+  }) as LudoState
   state.value = s
   syncDisplay(s)
   screen.value = 'play'
   diceFace.value = 6
   persist()
   updateTurnPrompt()
-  say(isCoop ? '大家一起开飞船回太空站吧！' : '太空飞行棋出发咯，点骰子！', true)
   scheduleTurnHelpers()
 }
 
@@ -470,6 +562,8 @@ function restartGame() {
 function backToSetup() {
   tapSfx()
   clearTimers()
+  toastTimer?.()
+  toast.value = ''
   stopSay()
   if (room.value) {
     const code = room.value.code
@@ -499,7 +593,6 @@ function applyRoom(nextRoom: RoomView, explicitPrev?: LudoState | null) {
       state.value = nextRoom.state
       syncDisplay(nextRoom.state)
       updateTurnPrompt()
-      say('联机太空冒险出发咯！', true)
       scheduleTurnHelpers()
       return
     }
@@ -555,6 +648,8 @@ async function createRoom() {
       action: 'create',
       name: profile.name,
       avatar: profile.avatar,
+      ship: myShip.value,
+      theme: theme.value,
       level: level.value,
       mode: playType.value === 'coop' ? 'coop' : 'race',
     })) as RoomView
@@ -580,6 +675,7 @@ async function joinRoom() {
       code,
       name: profile.name,
       avatar: profile.avatar,
+      ship: myShip.value,
     })) as RoomView
     lastSeq = 0
     applyRoom(r)
@@ -601,7 +697,6 @@ async function roomAction(action: string, extra: Record<string, unknown> = {}) {
   }
 }
 
-// 键盘空格掷骰 + WebSocket 联机推送
 function onKey(e: KeyboardEvent) {
   if (screen.value === 'play' && (e.code === 'Space' || e.code === 'Enter') && canRoll.value) {
     e.preventDefault()
@@ -626,6 +721,7 @@ onMounted(() => {
   game.own(() => {
     alive = false
     clearTimers()
+    toastTimer?.()
     stopRoomSync()
     stopSay()
   })
@@ -651,7 +747,7 @@ onBeforeUnmount(() => {
     <!-- 1. 出发大厅 -->
     <section v-if="screen === 'setup'" class="setup-shell">
       <div class="hero">
-        <span class="badge-pill"><Sparkles :size="16" /> 太空飞行棋</span>
+        <span class="badge-pill"><Sparkles :size="16" /> 太空飞行棋 · 奇遇版</span>
         <h1>小飞船大冒险</h1>
       </div>
 
@@ -662,19 +758,19 @@ onBeforeUnmount(() => {
 
       <div class="mode-grid">
         <button type="button" class="mode-btn" :class="{ on: playType === 'solo' }" @click="playType = 'solo'">
-          <Rocket :size="26" />
+          <Rocket :size="24" />
           <strong>单人冒险</strong>
           <small>和太空伙伴玩</small>
         </button>
         <button type="button" class="mode-btn" :class="{ on: playType === 'local' }" @click="playType = 'local'">
-          <Users :size="26" />
+          <Users :size="24" />
           <strong>同屏一起玩</strong>
           <small>2–4 人轮流点</small>
         </button>
         <button type="button" class="mode-btn" :class="{ on: playType === 'coop' }" @click="playType = 'coop'">
-          <HeartHandshake :size="26" />
+          <HeartHandshake :size="24" />
           <strong>亲子合作</strong>
-          <small>一起回太空站</small>
+          <small>击掌加速回基地</small>
         </button>
         <button
           type="button"
@@ -683,10 +779,36 @@ onBeforeUnmount(() => {
           :disabled="offline"
           @click="playType = 'online'"
         >
-          <Wifi :size="26" />
+          <Wifi :size="24" />
           <strong>联机房间</strong>
           <small>{{ offline ? '联网后可用' : '两台设备同玩' }}</small>
         </button>
+      </div>
+
+      <!-- 选飞船 + 选星系主题 -->
+      <div class="pick-row">
+        <div class="seg ship-seg" aria-label="选择飞船造型">
+          <button
+            v-for="s in SHIP_META"
+            :key="s.id"
+            type="button"
+            :aria-pressed="myShip === s.id"
+            @click="((myShip = s.id), tapSfx())"
+          >
+            {{ s.icon }} {{ s.label }}
+          </button>
+        </div>
+        <div class="seg" aria-label="选择星系主题">
+          <button
+            v-for="(info, id) in THEME_STYLES"
+            :key="id"
+            type="button"
+            :aria-pressed="theme === id"
+            @click="((theme = String(id)), tapSfx())"
+          >
+            {{ info.name }}
+          </button>
+        </div>
       </div>
 
       <div class="config-row">
@@ -738,7 +860,7 @@ onBeforeUnmount(() => {
         <div v-for="m in room.members" :key="m.index" class="seat-card">
           <Animal :kind="m.avatar" />
           <div class="seat-info">
-            <strong>{{ m.name }}</strong>
+            <strong>{{ shipIcon(m.ship) }} {{ m.name }}</strong>
             <small>{{ m.ai ? '电脑伙伴' : m.mine ? '你' : '在线伙伴' }}</small>
           </div>
           <button
@@ -806,11 +928,13 @@ onBeforeUnmount(() => {
           :turn="state.turn"
           :roll="state.roll"
           :level="state.level"
+          :theme="state.theme"
           :movable="movable"
           :can-pick="canPick"
           :nudge="nudge"
           :bumping="bumping"
           :boosting="boosting"
+          :toast="toast"
           @pick="doMove"
         />
       </div>
@@ -819,7 +943,7 @@ onBeforeUnmount(() => {
         <div class="turn-card" :style="{ '--accent': currentColor }">
           <Animal v-if="currentPlayer" :kind="currentPlayer.avatar" />
           <div class="turn-text">
-            <strong>{{ currentPlayer?.name }}</strong>
+            <strong>{{ shipIcon(currentPlayer?.ship) }} {{ currentPlayer?.name }}</strong>
             <span>{{ banner }}</span>
           </div>
           <span v-if="room" class="code-tag">#{{ room.code }}</span>
@@ -834,9 +958,25 @@ onBeforeUnmount(() => {
             :nudge="nudge && canRoll"
             @roll="doRoll"
           />
-          <span class="dice-hint">
-            {{ canRoll ? '点我掷骰子' : canPick ? '点发光的小飞船' : state.phase === 'done' ? '冒险完成！' : '飞行中…' }}
-          </span>
+          <div class="dice-meta">
+            <span class="dice-hint">
+              {{ canRoll ? '点我掷骰子' : canPick ? '点发光的小飞船' : state.phase === 'done' ? '冒险完成！' : '飞行中…' }}
+            </span>
+            <button
+              type="button"
+              class="boost-btn"
+              :class="{ ready: canBoost, active: currentPlayer?.boost }"
+              :disabled="!canBoost"
+              @click="activateBoost"
+            >
+              <Zap :size="16" />
+              {{
+                currentPlayer?.boost
+                  ? '超级推进已开启！'
+                  : `超级推进 (${Math.min(currentPlayer?.stars || 0, L.BOOST_COST)}/${L.BOOST_COST}⚡)`
+              }}
+            </button>
+          </div>
         </div>
 
         <div class="roster">
@@ -848,7 +988,8 @@ onBeforeUnmount(() => {
             :style="{ '--c': PALETTE[pl.color].fill }"
           >
             <span class="dot" />
-            <span class="rname">{{ pl.name }}</span>
+            <span class="rname">{{ shipIcon(pl.ship) }} {{ pl.name }}</span>
+            <span class="rstars">⚡{{ pl.stars || 0 }}</span>
             <span class="rgoal">
               {{ pl.pos.filter((x) => x === L.GOAL).length }}/{{ pl.pos.length }} ⭐
             </span>
@@ -867,7 +1008,7 @@ onBeforeUnmount(() => {
             <div v-for="(pi, rank) in state.result?.order || []" :key="pi" class="rank-row">
               <span class="medal">{{ state.mode === 'coop' ? '🌟' : ['🥇', '🥈', '🥉', '⭐'][rank] || '⭐' }}</span>
               <Animal :kind="state.players[pi].avatar" />
-              <strong>{{ state.players[pi].name }}</strong>
+              <strong>{{ shipIcon(state.players[pi].ship) }} {{ state.players[pi].name }}</strong>
             </div>
           </div>
           <div class="win-actions">
@@ -901,14 +1042,14 @@ onBeforeUnmount(() => {
   overflow: auto;
 }
 .setup-shell {
-  width: min(640px, 100%);
+  width: min(680px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 20px;
+  gap: 13px;
+  padding: 18px;
   border-radius: 28px;
-  background: rgba(18, 27, 64, 0.82);
+  background: rgba(18, 27, 64, 0.84);
   border: 2px solid rgba(130, 165, 255, 0.25);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
 }
@@ -916,8 +1057,8 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 .hero h1 {
-  margin: 6px 0 0;
-  font-size: clamp(1.7rem, 4vw, 2.3rem);
+  margin: 4px 0 0;
+  font-size: clamp(1.6rem, 3.8vw, 2.2rem);
   color: #fff;
   letter-spacing: 0.04em;
 }
@@ -925,21 +1066,21 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
+  padding: 5px 14px;
   border-radius: 999px;
   background: rgba(255, 209, 71, 0.18);
   color: #ffd147;
   font-weight: 700;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
 }
 .resume-card {
   width: 100%;
-  min-height: 56px;
+  min-height: 52px;
   border: 2px solid #56e39f;
   border-radius: 18px;
   background: rgba(86, 227, 159, 0.16);
   color: #d8ffec;
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -951,12 +1092,12 @@ onBeforeUnmount(() => {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 .mode-btn {
-  min-height: 88px;
-  padding: 12px;
-  border-radius: 20px;
+  min-height: 78px;
+  padding: 10px;
+  border-radius: 18px;
   border: 2px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.06);
   color: #f4f7ff;
@@ -964,16 +1105,16 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   cursor: pointer;
   transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
 }
 .mode-btn strong {
-  font-size: 1.05rem;
+  font-size: 1.02rem;
 }
 .mode-btn small {
   color: #b7c6f0;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
 }
 .mode-btn.on {
   border-color: #ffd147;
@@ -984,29 +1125,32 @@ onBeforeUnmount(() => {
   opacity: 0.45;
   cursor: not-allowed;
 }
+.pick-row,
 .config-row {
   width: 100%;
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   justify-content: center;
 }
 .seg {
   display: inline-flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
   padding: 4px;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.08);
 }
 .seg button {
-  min-height: 44px;
-  padding: 0 14px;
+  min-height: 40px;
+  padding: 0 12px;
   border: 0;
   border-radius: 12px;
   background: transparent;
   color: #d0dcff;
   font-weight: 700;
-  font-size: 0.94rem;
+  font-size: 0.88rem;
   cursor: pointer;
 }
 .seg button[aria-pressed='true'] {
@@ -1017,7 +1161,7 @@ onBeforeUnmount(() => {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 .join-bar {
   display: flex;
@@ -1025,7 +1169,7 @@ onBeforeUnmount(() => {
 }
 .join-bar input {
   flex: 1;
-  min-height: 52px;
+  min-height: 50px;
   padding: 0 16px;
   border-radius: 16px;
   border: 2px solid rgba(255, 255, 255, 0.22);
@@ -1037,25 +1181,25 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 .join-btn {
-  min-width: 96px;
-  min-height: 52px;
+  min-width: 92px;
+  min-height: 50px;
   border: 0;
   border-radius: 16px;
   background: #45c7ff;
   color: #08122b;
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   font-weight: 800;
   cursor: pointer;
 }
 .launch-btn {
   width: 100%;
-  min-height: 60px;
+  min-height: 56px;
   padding: 0 24px;
   border: 0;
   border-radius: 20px;
   background: linear-gradient(135deg, #ffd147, #ff8f3f);
   color: #1f1400;
-  font-size: 1.2rem;
+  font-size: 1.18rem;
   font-weight: 900;
   display: inline-flex;
   align-items: center;
@@ -1065,7 +1209,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 10px 24px rgba(255, 165, 59, 0.35);
 }
 .ghost-btn {
-  min-height: 52px;
+  min-height: 50px;
   padding: 0 20px;
   border: 2px solid rgba(255, 255, 255, 0.24);
   border-radius: 18px;
@@ -1182,14 +1326,14 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 .deck {
-  width: min(300px, 34vw);
+  width: min(312px, 35vw);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 16px;
+  gap: 12px;
+  padding: 15px;
   border-radius: 26px;
-  background: rgba(18, 27, 64, 0.85);
+  background: rgba(18, 27, 64, 0.86);
   border: 2px solid rgba(130, 165, 255, 0.25);
 }
 .turn-card {
@@ -1203,8 +1347,8 @@ onBeforeUnmount(() => {
   border-left: 6px solid var(--accent, #ffd147);
 }
 .turn-card :deep(svg) {
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
 }
 .turn-text {
@@ -1215,10 +1359,10 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 .turn-text strong {
-  font-size: 1.05rem;
+  font-size: 1.02rem;
 }
 .turn-text span {
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   color: #d6e2ff;
 }
 .code-tag {
@@ -1230,16 +1374,62 @@ onBeforeUnmount(() => {
   font-size: 0.82rem;
 }
 .dice-zone {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 6px 0;
+  padding: 4px 0;
+}
+.dice-meta {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 .dice-hint {
   font-size: 0.96rem;
   font-weight: 800;
   color: #ffe066;
+}
+.boost-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #b7c6f0;
+  font-size: 0.88rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: not-allowed;
+}
+.boost-btn.ready {
+  border-color: #ffe066;
+  background: linear-gradient(135deg, #7c5cff, #45c7ff);
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(124, 92, 255, 0.45);
+  animation: pulseBtn 1.2s ease-in-out infinite;
+}
+.boost-btn.active {
+  border-color: #56e39f;
+  background: rgba(86, 227, 159, 0.22);
+  color: #d8ffec;
+}
+@keyframes pulseBtn {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.03);
+  }
 }
 .roster {
   width: 100%;
@@ -1251,19 +1441,19 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 7px 10px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
   border: 2px solid transparent;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
 }
 .roster-item.active {
   border-color: var(--c);
   background: rgba(255, 255, 255, 0.12);
 }
 .dot {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: var(--c);
   flex-shrink: 0;
@@ -1275,13 +1465,17 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.rstars {
+  font-weight: 800;
+  color: #9ce5ff;
+}
 .rgoal {
   font-weight: 800;
   color: #ffd147;
 }
 .mini-back {
   width: 100%;
-  min-height: 44px;
+  min-height: 42px;
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 14px;
   background: transparent;
@@ -1290,7 +1484,6 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-/* 竖屏适配 */
 @media (max-aspect-ratio: 1/1) {
   .play-shell {
     flex-direction: column;
@@ -1309,6 +1502,8 @@ onBeforeUnmount(() => {
   }
   .dice-zone {
     flex-direction: row;
+    width: auto;
+    flex: 1 1 240px;
     gap: 12px;
   }
   .roster {
@@ -1316,7 +1511,7 @@ onBeforeUnmount(() => {
     flex-wrap: wrap;
   }
   .roster-item {
-    flex: 1 1 110px;
+    flex: 1 1 125px;
   }
   .mini-back {
     width: auto;
@@ -1324,7 +1519,6 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 胜利弹窗 */
 .win-veil {
   position: absolute;
   inset: 0;

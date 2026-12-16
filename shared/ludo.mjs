@@ -11,10 +11,15 @@ export const GOAL = 57
 export const RING = 52
 export const LANE = 52
 export const COLORS = ['red', 'yellow', 'blue', 'green']
+export const SHIPS = ['rocket', 'ufo', 'whale', 'comet']
+export const THEMES = ['cosmos', 'candy', 'sunset']
 export const FLIGHT_FROM = 16
 export const FLIGHT_TO = 28
+export const MYSTERY_TILES = [10, 23, 36, 49] // 4 个神秘太空奇遇盲盒
+export const STAR_TILES = [11, 24, 37, 50] // 4 个能量星补给格
+export const BOOST_COST = 3
 
-// 各难度：1 = 小星星（3–5 岁），2 = 小飞侠（6 岁以上）
+// 各难度：1 = 小星星（3–5 岁），2 = 大机长（6 岁以上）
 export const LEVELS = {
   1: { planes: 2, takeoff: [1, 2, 3, 4, 5, 6], bounce: false, stack: false, triple: false },
   2: { planes: 4, takeoff: [6], bounce: true, stack: true, triple: true },
@@ -40,8 +45,8 @@ function nextRandom(s) {
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').slice(0, n)
 
 /**
- * @param {{level?:number, mode?:'race'|'coop', seed?:number,
- *   players:{name?:string, avatar?:string, ai?:number, color?:number}[]}} o
+ * @param {{level?:number, mode?:'race'|'coop', theme?:string, seed?:number,
+ *   players:{name?:string, avatar?:string, ship?:string, ai?:number, color?:number}[]}} o
  */
 export function create(o) {
   const level = LEVELS[o.level] ? o.level : 1
@@ -59,8 +64,12 @@ export function create(o) {
       color,
       name: clean(p.name, 12) || '小飞侠',
       avatar: clean(p.avatar, 12) || 'fox',
+      ship: SHIPS.includes(p.ship) ? p.ship : SHIPS[i % SHIPS.length],
       ai: [0, 1, 2, 3].includes(p.ai) ? p.ai : 0,
       pos: Array.from({ length: cfg.planes }, () => HANGAR),
+      shield: Array.from({ length: cfg.planes }, () => false),
+      stars: 0,
+      boost: false,
       rank: 0,
       stuck: 0,
     }
@@ -69,6 +78,7 @@ export function create(o) {
     version: 1,
     level,
     mode: o.mode === 'coop' ? 'coop' : 'race',
+    theme: THEMES.includes(o.theme) ? o.theme : 'cosmos',
     seed: Number.isInteger(o.seed) ? o.seed : Math.floor(Math.random() * 2 ** 31),
     players,
     turn: 0,
@@ -88,6 +98,8 @@ export const config = (s) => LEVELS[s.level]
 // 外圈相对位置 -> 绝对格（0..51）
 export const absolute = (color, pos) => (13 * color + pos) % RING
 export const isSafe = (abs) => abs % 13 === 0
+export const isMystery = (abs) => MYSTERY_TILES.includes(abs)
+export const isStarTile = (abs) => STAR_TILES.includes(abs)
 
 // 一次落点后的跳格 / 飞跃：返回 [最终位置, 事件]
 function landing(pos) {
@@ -115,7 +127,6 @@ export function legalMoves(s) {
       if (cfg.takeoff.includes(s.roll)) out.push(i)
       return
     }
-    // 精确到家：不能折返出界时也允许（bounce 会反弹），所以总是合法
     out.push(i)
   })
   return out
@@ -171,18 +182,31 @@ function nextTurn(s, ev, again) {
   }
 }
 
+// 消耗 3 颗能量星开启「超级推进」：下一次掷骰必出 4–6
+export function useBoost(s) {
+  if (s.phase !== 'roll') throw Error('只能在掷骰前开启超级推进')
+  const p = s.players[s.turn]
+  if ((p.stars || 0) < BOOST_COST) throw Error('能量星还不够哦')
+  if (p.boost) throw Error('已经开启超级推进啦')
+  p.stars -= BOOST_COST
+  p.boost = true
+  return [{ t: 'boostReady', p: s.turn }]
+}
+
 export function rollDice(s, forced) {
   if (s.phase !== 'roll') throw Error('现在不能掷骰子')
   const ev = [],
     p = s.players[s.turn],
     cfg = LEVELS[s.level]
-  let n = forced ?? 1 + Math.floor(nextRandom(s) * 6)
+  const superRoll = !!p.boost
+  p.boost = false
+  let n = forced ?? (superRoll ? 4 + Math.floor(nextRandom(s) * 3) : 1 + Math.floor(nextRandom(s) * 6))
   // 保底：连续三次动不了，下一次必出能起飞的点数
   if (forced === undefined && p.stuck >= 3 && p.pos.every((x) => x === HANGAR || x === GOAL)) {
     n = cfg.takeoff[cfg.takeoff.length - 1]
   }
   s.roll = n
-  ev.push({ t: 'roll', p: s.turn, n })
+  ev.push({ t: 'roll', p: s.turn, n, super: superRoll })
   if (n === 6) s.sixes++
   if (cfg.triple && s.sixes >= 3) {
     ev.push({ t: 'triple', p: s.turn })
@@ -206,11 +230,14 @@ export function move(s, i) {
     me = s.turn,
     p = s.players[me],
     cfg = LEVELS[s.level]
+  p.shield ??= Array.from({ length: p.pos.length }, () => false)
+  p.stars ??= 0
   const from = p.pos[i]
   let again = s.roll === 6
   s.moves++
   if (from === HANGAR) {
     p.pos[i] = 0
+    p.stars = Math.min(9, p.stars + 1)
     ev.push({ t: 'takeoff', p: me, i })
   } else {
     let to = advance(s.level, from, s.roll)
@@ -232,14 +259,67 @@ export function move(s, i) {
       }
     }
   }
+
+  // 能量星补给格 & 神秘太空奇遇盲盒
+  if (p.pos[i] >= 0 && p.pos[i] < RING) {
+    const absNow = absolute(p.color, p.pos[i])
+    if (isStarTile(absNow)) {
+      p.stars = Math.min(9, p.stars + 1)
+      ev.push({ t: 'star', p: me, i, amount: 1 })
+    } else if (isMystery(absNow)) {
+      const pick = Math.floor(nextRandom(s) * 4)
+      if (pick === 0) {
+        // 火箭喷射 +3
+        const prevPos = p.pos[i]
+        const nextPos = Math.min(GOAL, prevPos + 3)
+        p.pos[i] = nextPos
+        ev.push({ t: 'mystery', kind: 'rocket', p: me, i, from: prevPos, to: nextPos })
+      } else if (pick === 1) {
+        // 能量护盾
+        p.shield[i] = true
+        ev.push({ t: 'mystery', kind: 'shield', p: me, i })
+      } else if (pick === 2) {
+        // 幸运星雨 +2 星 + 再掷一次
+        p.stars = Math.min(9, p.stars + 2)
+        again = true
+        ev.push({ t: 'mystery', kind: 'stars', p: me, i })
+      } else {
+        // UFO 顺风车 +5
+        const prevPos = p.pos[i]
+        const nextPos = Math.min(GOAL, prevPos + 5)
+        p.pos[i] = nextPos
+        ev.push({ t: 'mystery', kind: 'warp', p: me, i, from: prevPos, to: nextPos })
+      }
+    }
+  }
+
   const pos = p.pos[i]
   if (pos === GOAL) {
+    p.stars = Math.min(9, p.stars + 2)
+    p.shield[i] = false
     ev.push({ t: 'goal', p: me, i })
     again = true
-  } else if (pos >= 0 && pos < RING && s.mode === 'race') {
-    // 撞机：落点不是安全格时，对手飞机回停机坪（高难度下被叠子保护则自己回家）
+  } else if (pos >= 0 && pos < RING) {
     const abs = absolute(p.color, pos)
-    if (!isSafe(abs)) {
+    if (s.mode === 'coop') {
+      // 亲子合作：落到队友格触发「太空击掌」，双方各得 1 颗能量星且你再前进 2 格
+      const ally = s.players.findIndex(
+        (q, qi) => qi !== me && q.pos.some((x) => x >= 0 && x < RING && absolute(q.color, x) === abs),
+      )
+      if (ally !== -1) {
+        p.stars = Math.min(9, p.stars + 1)
+        s.players[ally].stars = Math.min(9, (s.players[ally].stars || 0) + 1)
+        const prevPos = p.pos[i]
+        const nextPos = Math.min(GOAL, prevPos + 2)
+        p.pos[i] = nextPos
+        ev.push({ t: 'highfive', p: me, i, ally, from: prevPos, to: nextPos })
+        if (nextPos === GOAL) {
+          ev.push({ t: 'goal', p: me, i })
+          again = true
+        }
+      }
+    } else if (!isSafe(abs)) {
+      // 竞速模式撞机：落点不是安全格时，对手飞机回停机坪（有能量护盾则抵消！）
       const victims = []
       s.players.forEach((q, qi) => {
         if (qi === me) return
@@ -250,13 +330,25 @@ export function move(s, i) {
       if (victims.length) {
         const blocked = victims.some(([qi]) => protectedAt(s, s.players[qi], abs))
         if (blocked) {
-          p.pos[i] = HANGAR
-          ev.push({ t: 'bounced', p: me, i })
+          if (p.shield[i]) {
+            p.shield[i] = false
+            ev.push({ t: 'shieldBlock', p: me, i })
+          } else {
+            p.pos[i] = HANGAR
+            ev.push({ t: 'bounced', p: me, i })
+          }
         } else {
           for (const [qi, k] of victims) {
-            s.players[qi].pos[k] = HANGAR
-            ev.push({ t: 'capture', p: me, i, victim: qi, k, at: abs })
-            s.captures++
+            const v = s.players[qi]
+            v.shield ??= Array.from({ length: v.pos.length }, () => false)
+            if (v.shield[k]) {
+              v.shield[k] = false
+              ev.push({ t: 'shieldBlock', p: me, victim: qi, k })
+            } else {
+              v.pos[k] = HANGAR
+              ev.push({ t: 'capture', p: me, i, victim: qi, k, at: abs })
+              s.captures++
+            }
           }
         }
       }
@@ -285,7 +377,10 @@ export function aiPick(s, rnd = Math.random) {
     let score = trial.players[me].pos[i] - before + rnd() * 0.5
     for (const e of ev) {
       if (e.t === 'goal') score += 40
-      if (e.t === 'capture') score += 30 * (trial.players[e.victim].pos.length ? 1 : 0)
+      if (e.t === 'capture') score += 30
+      if (e.t === 'highfive') score += 18
+      if (e.t === 'mystery') score += 14
+      if (e.t === 'star') score += 6
       if (e.t === 'bounced') score -= 30
       if (e.t === 'takeoff') score += 12
       if (e.t === 'jump' || e.t === 'fly') score += 4
@@ -293,7 +388,7 @@ export function aiPick(s, rnd = Math.random) {
     if (trial.players[me].pos[i] === 0) score += 1
     // 避免停在对手身后六格以内的危险处
     const pos = trial.players[me].pos[i]
-    if (pos >= 0 && pos < RING && !isSafe(absolute(trial.players[me].color, pos))) {
+    if (s.mode === 'race' && pos >= 0 && pos < RING && !isSafe(absolute(trial.players[me].color, pos))) {
       const abs = absolute(trial.players[me].color, pos)
       for (const [qi, q] of trial.players.entries())
         if (qi !== me)
@@ -310,7 +405,13 @@ export function aiPick(s, rnd = Math.random) {
 
 // 服务端 / 本地共用：自动完成一步（电脑或托管）
 export function autoStep(s, rnd = Math.random) {
-  if (s.phase === 'roll') return rollDice(s)
+  if (s.phase === 'roll') {
+    const p = s.players[s.turn]
+    if ((p.stars || 0) >= BOOST_COST && !p.boost && (p.ai || 1) >= 2 && rnd() < 0.6) {
+      useBoost(s)
+    }
+    return rollDice(s)
+  }
   if (s.phase === 'move') return move(s, aiPick(s, rnd))
   return []
 }

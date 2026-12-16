@@ -132,3 +132,44 @@ test('AI 优先撞机和到家', () => {
   roll(s, 5)
   assert.equal(L.aiPick(s, () => 0.9), 0)
 })
+test('能量星、超级推进、护盾与亲子太空击掌', () => {
+  const s = set(mk({ level: 1 }), 0, [6, -1])
+  roll(s, 5) // 6 -> 11 能量星补给格
+  const evStar = L.move(s, 0)
+  assert.ok(evStar.some((e) => e.t === 'star'))
+  assert.equal(s.players[0].stars, 1)
+
+  // 超级推进：3 星保底掷出 4..6
+  s.turn = 0
+  s.phase = 'roll'
+  s.players[0].stars = 3
+  L.useBoost(s)
+  assert.equal(s.players[0].stars, 0)
+  const evRoll = L.rollDice(s)
+  assert.ok(evRoll[0].n >= 4 && evRoll[0].n <= 6)
+
+  // 能量护盾抵消撞机
+  const sh = set(mk({ level: 1 }), 0, [0, -1])
+  set(sh, 1, [31, -1])
+  sh.players[1].shield = [true, false]
+  roll(sh, 5)
+  const evSh = L.move(sh, 0)
+  assert.ok(evSh.some((e) => e.t === 'shieldBlock'))
+  assert.equal(sh.players[1].pos[0], 31)
+  assert.equal(sh.players[1].shield[0], false)
+
+  // 神秘奇遇盲盒（abs 10）
+  const my = set(mk({ level: 1 }), 0, [5, -1])
+  roll(my, 5)
+  const evMy = L.move(my, 0)
+  assert.ok(evMy.some((e) => e.t === 'mystery'))
+
+  // 亲子合作：同格触发太空击掌
+  const co = set(mk({ level: 1, mode: 'coop' }), 0, [0, -1])
+  set(co, 1, [31, -1])
+  roll(co, 5)
+  const evCo = L.move(co, 0)
+  assert.ok(evCo.some((e) => e.t === 'highfive'))
+  assert.equal(co.players[0].pos[0], 7)
+  assert.equal(co.players[1].stars, 1)
+})

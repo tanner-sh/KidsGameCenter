@@ -250,31 +250,54 @@ onMounted(() => {
         </button>
         <button class="circle" aria-label="家长中心" @click="manage"><LockKeyhole /></button>
       </header>
-      <section class="intro">
-        <h1>水果<span>风暴</span></h1>
-        <b class="english">FRUIT STORM</b>
-        <template v-if="available">
-          <div class="modes">
-            <button :aria-pressed="!timed" @click="timed = false"><Leaf />欢乐果园</button>
-            <button :aria-pressed="timed" @click="timed = true"><Trophy />60 秒挑战</button>
-          </div>
-          <div class="choices">
-            <button class="tile" @click="start(false)"><Pointer />触屏切切</button>
-            <button v-if="p.camera" class="air" @click="start(true)"><Hand />隔空切切</button>
-          </div>
-          <p>
-            {{ offline ? '离线游玩 · ' : ''
-            }}{{ timed ? '最后 10 秒，水果加倍！' : '慢慢玩，漏掉水果也没关系' }}
-          </p>
-        </template>
-        <p v-else-if="!ludoAvailable">游戏暂未开放</p>
-        <button
-          v-if="ludo && ludoAvailable"
-          class="tile space-entry"
-          @click="openGame(ludo)"
-        >
-          <Rocket />太空飞行棋
-        </button>
+      <section class="hub">
+        <div class="hub-title">
+          <h1>森林<span>游乐园</span></h1>
+          <span v-if="offline" class="offline-tag">离线游玩</span>
+        </div>
+
+        <div class="game-grid">
+          <article v-if="available" class="game-card card-fruit">
+            <div class="card-head">
+              <span class="card-emoji" aria-hidden="true">🍉</span>
+              <div>
+                <h2>水果风暴</h2>
+                <p class="card-sub">
+                  {{ timed ? '最后 10 秒，水果加倍！' : '慢慢玩，漏掉水果也没关系' }}
+                </p>
+              </div>
+            </div>
+            <div class="modes">
+              <button :aria-pressed="!timed" @click="timed = false"><Leaf />欢乐果园</button>
+              <button :aria-pressed="timed" @click="timed = true"><Trophy />60 秒挑战</button>
+            </div>
+            <div class="choices">
+              <button class="tile" @click="start(false)"><Pointer />触屏切切</button>
+              <button v-if="p.camera" class="air" @click="start(true)"><Hand />隔空切切</button>
+            </div>
+          </article>
+
+          <article v-if="ludo && ludoAvailable" class="game-card card-ludo">
+            <div class="card-head">
+              <span class="card-emoji" aria-hidden="true">🚀</span>
+              <div>
+                <h2>太空飞行棋</h2>
+                <p class="card-sub">太空奇遇 · 虫洞飞跃 · 亲子合作</p>
+              </div>
+            </div>
+            <div class="ludo-tags">
+              <span>⭐ 3–5岁友好</span>
+              <span>🛸 1–4人 · 支持联机</span>
+            </div>
+            <div class="choices">
+              <button class="tile space-launch" @click="openGame(ludo)">
+                <Rocket />进入太空站
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <p v-if="!available && !ludoAvailable" class="empty-msg">游戏暂未开放</p>
         <button class="notice" v-if="message" @click="message = ''">{{ message }} ×</button>
       </section>
     </main>
@@ -365,12 +388,13 @@ onMounted(() => {
 <style scoped>
 .lobby {
   background: linear-gradient(#67d5fb, #dffff5 63%, #acef8a);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 main {
   pointer-events: none;
   position: relative;
-  height: 100dvh;
+  min-height: 100dvh;
   padding: max(12px, env(safe-area-inset-top)) 0;
   display: flex;
   flex-direction: column;
@@ -412,116 +436,195 @@ small {
   display: block;
   font-size: 0.78em;
 }
-.intro {
+.hub {
   margin: auto;
-  text-align: center;
-  display: grid;
-  justify-items: center;
-  gap: clamp(12px, 3.4vmin, 32px);
-  padding-bottom: 7vh;
+  width: min(980px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(14px, 2.8vmin, 26px);
+  padding: 6px 0 clamp(14px, 4vh, 36px);
+}
+.hub-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 h1 {
-  font-size: min(14vmin, 13vw, 142px);
-  line-height: 1.2;
+  font-size: clamp(32px, 6.4vmin, 64px);
+  line-height: 1.15;
   color: #07694f;
-  transform: rotate(-5deg);
-  filter: drop-shadow(0 0.06em #114c42) drop-shadow(0 0.06em #26867944);
-  -webkit-text-stroke: 0.09em white;
+  filter: drop-shadow(0 4px #114c4233);
+  -webkit-text-stroke: 0.08em white;
   text-shadow: none;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   font-weight: 1000;
+  margin: 0;
 }
 h1 span {
   color: #ff622c;
 }
-.english {
-  transform: rotate(-5deg);
-  background: #125842;
-  color: #fff5b1;
-  padding: 0.3em 1.7em;
-  border-radius: 6px 6px 22px 22px;
-  letter-spacing: 0.28em;
-  font: 1000 clamp(12px, 2.6vmin, 26px) system-ui;
-  margin-top: -4vmin;
-  letter-spacing: 0.23em;
+.offline-tag {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #fffde5ee;
+  color: #144e3d;
+  font-weight: 800;
+  font-size: 0.9rem;
+  box-shadow: 0 3px #114c4222;
+}
+.game-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: clamp(14px, 2.8vmin, 26px);
+  align-items: stretch;
+}
+.game-card {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  padding: clamp(18px, 3vmin, 28px);
+  border-radius: 30px;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 14px 32px rgba(17, 76, 66, 0.18);
+  text-align: left;
+}
+.card-fruit {
+  background: linear-gradient(155deg, rgba(255, 252, 232, 0.94), rgba(220, 255, 236, 0.92));
+  color: #134a3a;
+}
+.card-ludo {
+  background: radial-gradient(circle at 82% 18%, #283d8f 0%, #141e4d 58%, #0b1029 100%);
+  border-color: rgba(255, 209, 71, 0.72);
+  color: #f4f7ff;
+  box-shadow: 0 16px 36px rgba(11, 16, 41, 0.36);
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.card-emoji {
+  width: 60px;
+  height: 60px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  font-size: 34px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.65);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+}
+.card-ludo .card-emoji {
+  background: rgba(255, 209, 71, 0.18);
+  border: 2px solid rgba(255, 209, 71, 0.4);
+}
+.game-card h2 {
+  margin: 0;
+  font-size: clamp(22px, 3.2vmin, 30px);
+  font-weight: 900;
+}
+.card-ludo h2 {
+  color: #ffe066;
+}
+.card-sub {
+  margin: 4px 0 0;
+  font-size: clamp(13px, 1.9vmin, 16px);
+  opacity: 0.86;
+}
+.ludo-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ludo-tags span {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.11);
+  color: #dbe6ff;
+  font-size: 0.88rem;
+  font-weight: 700;
 }
 .modes {
   padding: 5px;
-  background: #fffeef;
+  background: #ffffffd8;
   border-radius: 40px;
-  margin-top: 2vh;
-  box-shadow: 0 4px #24604926;
+  box-shadow: 0 4px #2460491a;
+  width: 100%;
 }
 .modes button {
-  padding: 0.65em 1em;
+  flex: 1;
+  padding: 0.55em 0.8em;
   gap: 0.3em;
   border-radius: 32px;
   color: #397863;
-  font-size: clamp(14px, 2.4vmin, 24px);
+  font-size: clamp(14px, 2vmin, 18px);
 }
 .modes [aria-pressed='true'] {
   background: #127454;
   color: white;
 }
 .choices {
-  gap: 3vmin;
+  gap: 12px;
+  width: 100%;
 }
 .choices button {
+  flex: 1;
   color: white;
-  font-size: clamp(18px, 4vmin, 42px);
+  font-size: clamp(16px, 2.5vmin, 24px);
   gap: 0.35em;
-  border-radius: 1em;
-  padding: 0.66em 0.92em;
+  border-radius: 22px;
+  padding: 0.72em 0.9em;
   background: linear-gradient(#ff9851, #f45021);
   box-shadow:
-    0 0.17em #b43316,
-    0 0.4em 0.5em #68451736,
-    inset 0 0.09em #ffffff66;
-  border: 0.105em solid white;
+    0 5px #b43316,
+    0 10px 18px #6845172e,
+    inset 0 2px #ffffff66;
+  border: 3px solid white;
   text-shadow: 0 2px #80241655;
 }
 .choices .air {
   background: linear-gradient(#897cff, #573bcf);
   box-shadow:
-    0 0.17em #3a2588,
-    0 0.4em 0.5em #45226833,
-    inset 0 0.09em #ffffff66;
+    0 5px #3a2588,
+    0 10px 18px #4522682e,
+    inset 0 2px #ffffff66;
 }
-.space-entry {
-  margin-top: 0.4em;
-  color: #fff9e6;
-  font-size: clamp(16px, 3.2vmin, 30px);
-  gap: 0.4em;
-  border-radius: 999px;
-  padding: 0.52em 1.2em;
-  background: linear-gradient(135deg, #273c8a, #131c4a);
+.choices .space-launch {
+  background: linear-gradient(135deg, #ffd147, #ff8f3f);
+  color: #1f1400;
+  border-color: #fff6cc;
+  text-shadow: none;
   box-shadow:
-    0 0.16em #0b102d,
-    0 0.35em 0.6em #0b102d55,
-    inset 0 0.08em #7da2ff66;
-  border: 0.1em solid #ffd147;
+    0 5px #b85b00,
+    0 10px 22px rgba(255, 165, 59, 0.34),
+    inset 0 2px #ffffff88;
 }
-.intro p {
+.empty-msg {
   color: #144e3d;
   background: #fffde5df;
-  padding: 0.45em 1em;
+  padding: 0.55em 1.2em;
   border-radius: 22px;
-  margin-top: 0.6em;
-  font-size: clamp(13px, 2.1vmin, 20px);
+  font-weight: 700;
 }
-@media (max-height: 520px) {
-  .intro {
-    padding: 0;
-    gap: 9px;
+@media (max-height: 560px) {
+  .hub {
+    gap: 10px;
+    padding-bottom: 10px;
   }
-  h1 {
-    font-size: 13vh;
+  .game-card {
+    padding: 14px;
+    gap: 10px;
   }
-  .modes {
-    margin: 0;
-  }
-  .intro p {
-    display: none;
+  .card-emoji {
+    width: 46px;
+    height: 46px;
+    font-size: 26px;
   }
   .player svg {
     width: 32px;

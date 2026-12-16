@@ -25,6 +25,7 @@ function view(room, did) {
     host: room.host === did,
     level: room.level,
     mode: room.mode,
+    theme: room.theme || 'cosmos',
     status: room.status,
     seq: room.seq,
     events: room.events,
@@ -32,6 +33,7 @@ function view(room, did) {
       index,
       name: m.name,
       avatar: m.avatar,
+      ship: m.ship || L.SHIPS[index % L.SHIPS.length],
       ai: m.ai,
       mine: !m.ai && m.did === did,
     })),
@@ -53,16 +55,19 @@ export function ludo(b, c, push) {
     const mode = b.mode === 'coop' ? 'coop' : 'race'
     const name = clean(b.name, 12) || '小宇航员'
     const avatar = clean(b.avatar, 12) || 'fox'
+    const ship = L.SHIPS.includes(b.ship) ? b.ship : 'rocket'
+    const theme = L.THEMES.includes(b.theme) ? b.theme : 'cosmos'
     const room = {
       code,
       host: did,
       level,
       mode,
+      theme,
       status: 'waiting',
       seq: 1,
       events: [],
       updated: now,
-      members: [{ id: randomUUID(), did, name, avatar, ai: 0 }],
+      members: [{ id: randomUUID(), did, name, avatar, ship, ai: 0 }],
       state: null,
     }
     rooms.set(code, room)
@@ -80,17 +85,19 @@ export function ludo(b, c, push) {
   if (action === 'join') {
     const name = clean(b.name, 12) || '小伙伴'
     const avatar = clean(b.avatar, 12) || 'bunny'
+    const ship = L.SHIPS.includes(b.ship) ? b.ship : L.SHIPS[room.members.length % L.SHIPS.length]
     const existing = room.members.find((m) => !m.ai && m.did === did)
     if (existing) {
       if (room.status === 'waiting') {
         existing.name = name
         existing.avatar = avatar
+        existing.ship = ship
       }
       return view(room, did)
     }
     check(room.status === 'waiting', '游戏已经开始啦')
     check(room.members.length < 4, '房间已经满员啦')
-    room.members.push({ id: randomUUID(), did, name, avatar, ai: 0 })
+    room.members.push({ id: randomUUID(), did, name, avatar, ship, ai: 0 })
     room.seq++
     push('ludo:' + code)
     return view(room, did)
@@ -129,6 +136,7 @@ export function ludo(b, c, push) {
     check(room.status === 'waiting', '游戏已经开始')
     if ([1, 2].includes(b.level)) room.level = b.level
     if (b.mode === 'race' || b.mode === 'coop') room.mode = b.mode
+    if (L.THEMES.includes(b.theme)) room.theme = b.theme
     room.seq++
     push('ludo:' + code)
     return view(room, did)
@@ -138,12 +146,20 @@ export function ludo(b, c, push) {
     check(room.host === did, '只有房主可以开始游戏')
     check(room.status === 'waiting', '游戏已经开始')
     if (room.members.length < 2) {
-      room.members.push({ id: randomUUID(), did: '', name: '太空熊', avatar: 'bear', ai: room.level === 1 ? 1 : 2 })
+      room.members.push({
+        id: randomUUID(),
+        did: '',
+        name: '太空熊',
+        avatar: 'bear',
+        ship: 'ufo',
+        ai: room.level === 1 ? 1 : 2,
+      })
     }
     room.state = L.create({
       level: room.level,
       mode: room.mode,
-      players: room.members.map((m) => ({ name: m.name, avatar: m.avatar, ai: m.ai })),
+      theme: room.theme,
+      players: room.members.map((m) => ({ name: m.name, avatar: m.avatar, ship: m.ship, ai: m.ai })),
     })
     room.status = 'playing'
     room.events = []
@@ -158,9 +174,20 @@ export function ludo(b, c, push) {
     room.state = L.create({
       level: room.level,
       mode: room.mode,
-      players: room.members.map((m) => ({ name: m.name, avatar: m.avatar, ai: m.ai })),
+      theme: room.theme,
+      players: room.members.map((m) => ({ name: m.name, avatar: m.avatar, ship: m.ship, ai: m.ai })),
     })
     room.events = []
+    room.seq++
+    push('ludo:' + code)
+    return view(room, did)
+  }
+
+  if (action === 'boost') {
+    check(room.status === 'playing' && room.state, '游戏尚未开始')
+    const seat = room.members[room.state.turn]
+    check(seat && !seat.ai && seat.did === did, '还没轮到你哦')
+    room.events = L.useBoost(room.state)
     room.seq++
     push('ludo:' + code)
     return view(room, did)
