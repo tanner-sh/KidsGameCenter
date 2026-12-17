@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "check": "npm run build && npm test && npm run test:entry && npm run test:accounts && npm run test:family && npm run test:ui && npm run test:runtime && npm run test:offline && npm run test:ludo && npm run test:bowling && npm run test:fish && npm run test:optimization && npm run test:plugin && npm run test:perf",
+    "check": "npm run build && npm test && npm run test:entry && npm run test:accounts && npm run test:family && npm run test:ui && npm run test:runtime && npm run test:offline && npm run test:ludo && npm run test:bowling && npm run test:fish && npm run test:kart && npm run test:optimization && npm run test:plugin && npm run test:perf",
     "game:new": "node scripts/new-game.mjs",
     "test:plugin": "node tests/plugin.mjs",
     "build": "vue-tsc --noEmit && vite build",
@@ -19,6 +19,7 @@
     "test:ludo": "node tests/ludo.mjs",
     "test:bowling": "node tests/bowling.mjs",
     "test:fish": "node tests/fish.mjs",
+    "test:kart": "node tests/kart.mjs",
     "test:optimization": "node tests/optimization.mjs",
     "test:perf": "node tests/performance.mjs"
   },

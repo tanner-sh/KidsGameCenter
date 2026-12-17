@@ -1,0 +1,43 @@
+{
+  "id": "kart",
+  "kind": "kart",
+  "name": "风铃小车队",
+  "category": "动动手",
+  "bg": "#bce6ce",
+  "hint": "开过风铃门，借风超车",
+  "order": 4,
+  "version": "0.1.0",
+  "engine": "three",
+  "age": 4,
+  "orientation": "any",
+  "input": ["touch", "gamepad", "keyboard"],
+  "difficulty": [1, 2],
+  "offline": true,
+  "multiplayer": false,
+  "performance": { "targetFPS": 60, "fallbackFPS": 30 },
+  "lobby": {
+    "icon": "🏎️",
+    "theme": "garden",
+    "action": "去开车",
+    "tags": ["触控", "Xbox 手柄"],
+    "modes": [
+      { "id": "practice", "name": "兜风练习", "hint": "一圈点亮三扇风铃门" },
+      { "id": "race", "name": "溪谷竞速", "hint": "和小动物一起比赛", "competitive": true }
+    ]
+  },
+  "settings": [
+    { "key": "competition", "label": "允许溪谷竞速", "default": true },
+    { "key": "assist", "label": "轻松档弯道辅助", "default": true },
+    { "key": "splash", "label": "允许水花球干扰", "default": true },
+    { "key": "calm", "label": "低刺激模式", "default": false }
+  ],
+  "schemaVersion": 1,
+  "slots": { "practice": "json", "progress": "json", "best": "max" },
+  "slotLabels": { "practice": "练习进度", "progress": "竞速进度", "best": "单圈最多接风" },
+  "achievements": ["溪谷小车手", "三铃齐响", "乘风出弯"],
+  "metrics": [
+    { "key": "kart_laps", "label": "完成圈数", "unit": "圈" },
+    { "key": "kart_gates", "label": "穿门", "unit": "次" },
+    { "key": "kart_chains", "label": "接风", "unit": "次" }
+  ]
+}

@@ -5,6 +5,11 @@ import { profile, message, type Child } from './profile'
 
 export const pending = new Map<string, number>()
 let revision = 0
+// A remote update can remount the game. Its old beforeClose hook must not restore a stale snapshot.
+const replacedAt = new Map<string, number>()
+export function invalidateSlot(slot: string) {
+  replacedAt.set(slot, ++revision)
+}
 export const mark = (slot: string) => pending.set(slot, ++revision)
 export function acknowledge(slot: string, change: number) {
   if (pending.get(slot) === change) pending.delete(slot)
@@ -49,6 +54,7 @@ function storageError() {
 }
 export function storage(game: Game, level: number, signal: AbortSignal) {
   const id = profile.id
+  const openedAt = revision
   function key(name: string) {
     signal.throwIfAborted()
     if (profile.id !== id) throw Error('档案已切换')
@@ -68,6 +74,7 @@ export function storage(game: Game, level: number, signal: AbortSignal) {
   }
   async function save(name: string, data: unknown) {
     const slot = key(name)
+    if ((replacedAt.get(slot) ?? 0) > openedAt) return
     if (game.slots[name] === 'max' && data !== null && Number(data) <= Number(read(name))) return
     mark(slot)
     try {

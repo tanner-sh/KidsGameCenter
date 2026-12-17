@@ -10,7 +10,12 @@ const modes = computed(() => lobby.value.modes || [])
 const icons = { space: Rocket, garden: Pointer, neon: Sparkles, ocean: Sparkles }
 </script>
 <template>
-  <article class="game-card" :class="'card-' + lobby.theme" :data-game="game.id">
+  <article
+    class="game-card"
+    :class="'card-' + lobby.theme"
+    :data-game="game.id"
+    :data-pad-game="game.input.includes('gamepad') || undefined"
+  >
     <div class="card-head">
       <span class="card-emoji" aria-hidden="true">{{ lobby.icon }}</span>
       <div>
@@ -39,7 +44,12 @@ const icons = { space: Rocket, garden: Pointer, neon: Sparkles, ocean: Sparkles 
       </div>
     </template>
     <div class="choices">
-      <button class="tile" :class="lobby.theme + '-launch'" @click="emit('launch', false)">
+      <button
+        class="tile"
+        :data-default="game.input.includes('gamepad') || undefined"
+        :class="lobby.theme + '-launch'"
+        @click="emit('launch', false)"
+      >
         <component :is="icons[lobby.theme]" />{{ lobby.action }}
       </button>
       <button v-if="camera && lobby.gestureAction" class="air" @click="emit('launch', true)">

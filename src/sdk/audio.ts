@@ -398,7 +398,7 @@ function clip(ctx: AudioContext, name: string) {
   if (!clips.has(name))
     clips.set(
       name,
-      fetch('/voice/' + name + '.mp3')
+      fetch(name.startsWith('/assets/') || name.startsWith('/src/') ? name : '/voice/' + name + '.mp3')
         .then((r) => r.arrayBuffer())
         .then((b) => ctx.decodeAudioData(b))
         .catch((err) => {

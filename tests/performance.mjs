@@ -41,6 +41,7 @@ try {
     ludo: { start: '.setup-shell>.launch-btn', target: '.space-dice' },
     bowling: { start: '.setup-foot .launch-btn', target: '.throw-btn' },
     fish: { target: 'button[aria-label="增大泡泡网"]' },
+    kart: { target: '.kart-go' },
   }
   for (let i = 0; i < Number(process.env.SWITCHES || 32); i++) {
     const { id, name: title } = games[i % games.length]
@@ -84,7 +85,9 @@ try {
               ? document.querySelector('.hud b')?.innerText === '⭐ 100 分'
               : id === 'fish'
                 ? document.querySelector('.fish-root').innerText.includes('Lv.2')
-                : target.disabled
+                : id === 'kart'
+                  ? !!document.querySelector('.kart[data-stage=count]')
+                  : target.disabled
           let last = performance.now(),
             frames = 0,
             slow = 0

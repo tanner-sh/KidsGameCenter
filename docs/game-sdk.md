@@ -48,6 +48,7 @@ function complete() {
 
 - 用 `game.launch.mode` 和 `game.launch.gesture` 获取启动选项。读取 `playerId`、`playerName`、`avatar`、`cameraAllowed`、`offline` 判断当前档案和运行环境。用 `game.home()` 返回大厅。
 - `game.viewport` 提供响应式宽高。用 `game.input.bind(element, handler)` 处理指针，`game.input.point(event, element, w, h)` 转换坐标。`game.input.keyboard(handler)` 在暂停或操作表单时不接管按键。
+- Vue 游戏在清单的 `input` 中声明 `gamepad` 后，可从 [手柄模块](../src/sdk/gamepad.ts) 导入 `padKey`，通过 `inject(padKey)` 读取平台绑定的标准手柄。连续输入从 `pad.controls` 采样，单次按键由 `pad.command` 接收。大厅、暂停菜单、断线与重新绑定由平台处理。退出时用 `game.own` 释放注册的回调，可参考 [赛车入口](../src/games/kart/Game.vue)。
 - `game.clock.delay(fn, ms)` 和 `every(fn, ms)` 随暂停冻结。`game.loop.fixed(fn)` 用于固定步长模拟，`frame(fn)` 用于绘制。两种循环的回调时间单位都是秒。
 - 用 `game.defer(promise)` 登记开始前必须完成的加载。可通过 `game.assets.load(url)` 或 `image(url)` 获取资源，通过 `game.audio.note()`、`speak(text)` 或 `play(url)` 发声。
 - 将 `game.signal` 传给异步请求或事件监听器，用 `game.own(release)` 登记渲染器、Worker 等资源的释放函数。退出时按登记的逆序释放。`game.beforeClose(fn)` 仅在档案未切换时调用，容器不会等待异步写入，重要进度应及时保存。

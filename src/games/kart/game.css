@@ -1,0 +1,711 @@
+.kart {
+  --forest: #103f37;
+  --milk: #fffced;
+  --shadow: #10392fc9;
+  --gold: #ffcd46;
+  --pill: #133e36ed;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: size;
+  background: #8cdfd3;
+  color: var(--milk);
+  font-weight: 800;
+}
+.kart canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.kart button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+}
+.kart-garage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 max(6cqw, env(safe-area-inset-left));
+  background: linear-gradient(94deg, #063d37f5 1%, #095547e8 27%, #074e4280 43%, transparent 63%);
+}
+.kart-setup {
+  width: min(40cqw, 550px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: clamp(8px, 2.6cqh, 24px);
+}
+.kart-place,
+.kart-name,
+.kart-padhint,
+.kart-tip,
+.kart-speed,
+.kart-curve,
+.kart-padkeys span,
+.kart-charge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(13px, min(2.1cqw, 3.3cqh), 21px);
+  gap: 0.49em;
+}
+.kart-place {
+  align-self: flex-start;
+  color: #f3fcd6;
+}
+.kart-place svg {
+  color: var(--gold);
+  fill: currentColor;
+}
+.kart-place i {
+  height: 5px;
+  width: 5px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+.kart-setup h1 {
+  font:
+    1000 clamp(33px, min(7.25cqw, 12.3cqh), 98px)/1.18 'PingFang SC',
+    sans-serif;
+  color: var(--milk);
+  transform: skew(-7deg) rotate(-3deg);
+  margin: 0 0 0.16em;
+  white-space: nowrap;
+  letter-spacing: 0;
+  filter: drop-shadow(0 0.065em 0 #184134);
+  -webkit-text-stroke: 0.023em;
+  text-shadow: none;
+}
+.kart-setup h1 span {
+  color: var(--gold);
+}
+.kart-choose,
+.kart-launch,
+.kart-links,
+.kart-stats {
+  display: flex;
+  gap: clamp(8px, 1.4cqw, 18px);
+}
+.kart-choose button {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: clamp(14px, 2.4cqw, 26px);
+  border: 3px solid #fff6d455;
+  padding: 0.35em 0.2em;
+  flex-direction: column;
+  color: var(--milk);
+  font-size: clamp(13px, min(2.05cqw, 3.1cqh), 23px);
+  background: #0b423dba;
+  box-shadow: 0 4px #093e3990;
+}
+.kart-choose button[aria-pressed='true'] {
+  background: #fff5c9;
+  color: #774222;
+  border-color: #ffc435;
+  box-shadow: 0 5px #c8861d;
+}
+.kart-choose .lucide {
+  position: absolute;
+  right: -0.33em;
+  top: -0.33em;
+  background: #137957;
+  padding: 0.15em;
+  border-radius: 99px;
+  color: white;
+  border: 2px solid;
+}
+.kart-badge {
+  width: min(94%, 14.5cqh);
+  max-width: 103px;
+}
+.kart-pedal {
+  font-size: clamp(13px, min(2cqw, 3cqh), 19px);
+  min-height: 40px;
+  align-self: center;
+}
+.kart-pedal svg {
+  color: #ffe397;
+}
+.kart-padhint {
+  color: #c1efde;
+  font-size: clamp(12px, min(1.9cqw, 2.9cqh), 18px);
+  margin-top: -1.9cqh;
+}
+.kart-go,
+.kart-alt {
+  color: #66360b;
+  background: linear-gradient(#ffdf68, #ffb229);
+  border: 0.12em solid #fff4c4;
+  box-shadow:
+    0 0.19em #b66319,
+    0 0.34em 0.8em #39250d33;
+  border-radius: 99px;
+  padding: 0.32em 0.7em;
+  min-height: 48px;
+  font-weight: 1000;
+  font-size: clamp(21px, min(4cqw, 5.6cqh), 39px);
+}
+.kart-launch button {
+  flex: 1;
+  white-space: nowrap;
+}
+.kart-alt {
+  font-size: clamp(15px, 2.4cqw, 23px);
+  color: var(--forest);
+  background: var(--milk);
+  box-shadow: 0 0.2em #b0d3b5;
+}
+.kart-name,
+.kart-speed,
+.kart-tip,
+.kart-curve,
+.kart-padkeys span,
+.kart-charge {
+  position: absolute;
+  padding: 0.45em 0.94em;
+  border-radius: 99px;
+  background: var(--pill);
+  box-shadow: 0 3px #30241e33;
+  pointer-events: none;
+}
+.kart-name {
+  left: 72%;
+  bottom: 6%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.kart-shade {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #16352e77;
+  backdrop-filter: blur(4px);
+  padding: 12px;
+}
+.kart-card {
+  width: min(95%, 452px);
+  max-height: 96cqh;
+  padding: clamp(14px, 3.7cqh, 32px) clamp(14px, 4.3cqw, 38px);
+  background: var(--milk);
+  border-radius: 28px;
+  box-shadow:
+    0 7px #daa35b,
+    0 15px 40px #10312746;
+  color: var(--forest);
+  text-align: center;
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: clamp(9px, 2cqh, 20px);
+}
+.kart-card h3 {
+  margin: 0;
+}
+.kart-medal {
+  display: flex;
+  gap: 0.38em;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(21px, 5.7cqh, 38px);
+}
+.kart-medal svg {
+  color: #ee9221;
+  fill: #ffe586;
+}
+.kart-stats {
+  justify-content: space-around;
+  gap: 6px;
+}
+.kart-stats div {
+  flex: 1;
+  background: #e1f3dc;
+  padding: 0.52em 0.16em;
+  border-radius: 14px;
+  font-size: 13px;
+}
+.kart-stats b {
+  display: block;
+  font-size: clamp(14px, 2.65cqh, 20px);
+  white-space: nowrap;
+}
+.kart-results-gates {
+  display: flex;
+  justify-content: space-around;
+  color: #78614f;
+  font-size: clamp(12px, 3.25cqw, 15px);
+}
+.kart-results-gates span {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+}
+.kart-results-gates svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+.kart-results-gates .hit {
+  color: #006752;
+}
+.kart-results-gates .hit svg {
+  fill: #ffce51;
+}
+.kart-results p {
+  margin: 0;
+}
+.kart-card small {
+  font-size: 14px;
+}
+.kart-card .kart-go {
+  font-size: clamp(18px, 3.8cqh, 27px);
+}
+.kart-links button {
+  flex: 1;
+  min-height: 38px;
+  font-weight: 850;
+}
+.kart-position {
+  position: absolute;
+  left: max(2.5cqw, env(safe-area-inset-left));
+  top: 4cqh;
+  display: flex;
+  align-items: center;
+  gap: 0.69em;
+  padding-right: 0.96em;
+  font-size: clamp(15px, min(2.45cqw, 4.85cqh), 26px);
+  background: var(--pill);
+  box-shadow: 0 4px #2736264d;
+  border-radius: 1em;
+}
+.kart-position strong {
+  padding: 0.25em 0.81em;
+  border-radius: 1em 0.54em 0.54em 1em;
+  background: var(--gold);
+  color: #68370e;
+  box-shadow: inset 0 0.17em #ffe996;
+}
+.kart-position b {
+  font: italic 950 2em/1.04 system-ui;
+}
+.kart-position span,
+.kart-bells {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+}
+.kart-position span svg {
+  color: #ffc437;
+}
+.kart-position .kart-bells {
+  padding: 0.5em 0.6em;
+  gap: 0.14em;
+}
+.kart-bells .lucide {
+  color: #9c651a;
+}
+.kart-bells .lit {
+  fill: #fff8c8;
+  color: #006d54;
+}
+.kart-bells .linked {
+  fill: #26d5b0;
+}
+.kart-speed {
+  right: max(2.5cqw, env(safe-area-inset-right));
+  top: 4cqh;
+  gap: 0.32em;
+  font-size: clamp(12px, 2.4cqh, 18px);
+}
+.kart-speed b {
+  font: italic 900 1.72em/1.05 system-ui;
+}
+.kart-speed.fast {
+  background: #097e70;
+  color: #f8ff85;
+}
+.kart-meter {
+  height: 5px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: #18443f33;
+}
+.kart-meter i {
+  height: 100%;
+  display: block;
+  background: #fdb832;
+}
+.kart-count,
+.kart-tip,
+.kart-curve,
+.kart-charge,
+.kart-kite {
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.kart-count {
+  position: absolute;
+  top: 25%;
+  font-size: clamp(26px, 6cqh, 58px);
+  background: var(--pill);
+  padding: 0.3em 0.65em;
+  border-radius: 99px;
+  color: var(--gold);
+}
+.kart-count {
+  text-align: center;
+}
+.kart-tip,
+.kart-curve {
+  top: 5cqh;
+  font-size: clamp(15px, min(2.6cqw, 4.5cqh), 24px);
+}
+.kart-curve {
+  background: var(--gold);
+  color: #734220;
+  padding: 0.24em 0.74em;
+}
+.kart-curve svg {
+  fill: currentColor;
+  font-size: 1.5em;
+}
+.kart-tip.warning {
+  background: #13549c;
+}
+.kart-tip.charged {
+  background: #007157;
+  color: #fff387;
+}
+.kart-steer,
+.kart-drift,
+.kart-item,
+.kart-padkeys {
+  position: absolute;
+  bottom: clamp(22px, 7cqh, 55px);
+  color: var(--milk);
+  -webkit-touch-callout: none;
+}
+.kart button.kart-steer {
+  left: max(3cqw, env(safe-area-inset-left));
+  bottom: clamp(40px, 11.2cqh, 76px);
+  background: var(--pill);
+  border: 3px solid #fff6dcbf;
+  width: clamp(142px, 28cqw, 262px);
+  height: clamp(60px, min(10cqw, 21cqh), 96px);
+  justify-content: space-evenly;
+  border-radius: 200px;
+  gap: 0;
+  box-shadow: 0 4px #19382e66;
+}
+.kart-steer.compact {
+  max-width: 58px;
+  max-height: 58px;
+}
+.kart-steer.braking {
+  background: #c54628;
+}
+.kart-steer > * {
+  pointer-events: none;
+}
+.kart-steer .lucide {
+  width: 21%;
+  height: 60%;
+  fill: currentColor;
+}
+.kart-wheel {
+  height: 96%;
+  width: auto;
+  max-width: 40%;
+  border-radius: 50%;
+  background: var(--milk);
+  stroke: var(--forest);
+  fill: none;
+}
+.kart-steer.compact .kart-wheel {
+  max-width: 100%;
+}
+.kart-steer small,
+.kart-item small {
+  display: flex;
+  align-items: center;
+  gap: 0.22em;
+  position: absolute;
+  top: 106%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--pill);
+  white-space: nowrap;
+  border-radius: 99px;
+  padding: 0.23em 0.77em;
+  font-size: clamp(12px, 2.4cqh, 16px);
+}
+.kart-steer small svg {
+  width: 1em;
+  height: 1em;
+}
+.kart-drift,
+.kart-item {
+  --diam: clamp(80px, min(13cqw, 29cqh), 130px);
+  --right: max(3.5cqw, env(safe-area-inset-right));
+  width: var(--diam);
+  height: var(--diam);
+  border: 0.22em solid var(--milk);
+  border-radius: 50%;
+  right: var(--right);
+  background: var(--gold);
+  box-shadow:
+    inset 0 0.23em #ffed99,
+    0 0.35em #ab6519,
+    0 0.51em 0.61em #67392342;
+  color: #753908;
+  font-size: clamp(16px, min(2.55cqw, 5cqh), 27px);
+  flex-direction: column;
+}
+.kart .kart-drift {
+  gap: 0.08em;
+}
+.kart-drift svg {
+  width: 61%;
+  max-height: 48%;
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.kart-drift.holding {
+  background: #ffa02e;
+}
+.kart-drift.ready {
+  background: #08795a;
+  color: #ffef7a;
+  box-shadow: 0 0 24px #89ffba;
+}
+.kart-item {
+  width: clamp(64px, 9.8cqw, 92px);
+  height: clamp(64px, 9.8cqw, 92px);
+  right: calc(var(--right) + var(--diam) + 12px);
+  bottom: calc(clamp(22px, 7cqh, 55px) + var(--diam) * 0.67);
+  background: var(--milk);
+  box-shadow:
+    inset 0 0 0 0.16em #66b697,
+    0 0.3em #246d54,
+    0 0.41em 0.6em #67392340;
+  color: var(--forest);
+}
+.kart-item svg {
+  width: 82%;
+  height: 82%;
+}
+.kart-item .lucide {
+  width: 57%;
+  height: 57%;
+}
+.kart-item:disabled:not(.pad) {
+  background: #133e36b0;
+  border-color: #fffbdb9c;
+  color: #fff8d6;
+  box-shadow: none;
+}
+.kart-item.pad {
+  right: max(3.5cqw, env(safe-area-inset-right));
+  bottom: calc(clamp(22px, 7cqh, 55px) + 78px);
+}
+.kart-item.pad small {
+  top: 50%;
+  left: -42%;
+  transform: translateY(-50%);
+  color: var(--milk);
+}
+.kart-padkeys {
+  right: 3.5cqw;
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+.kart-padkeys span {
+  position: static;
+  font-size: clamp(13px, 2.6cqh, 18px);
+}
+.kart-padkeys b {
+  border-radius: 50%;
+  background: #c6ec6b;
+  color: #1b5935;
+  width: 1.5em;
+  line-height: 1.5em;
+  text-align: center;
+}
+.kart-charge {
+  bottom: 2.4cqh;
+  gap: 0.3em;
+  padding: 0.25em 0.48em;
+  color: var(--gold);
+}
+.kart-charge i {
+  width: 12cqw;
+  background: #ffffff43;
+  height: 9px;
+  border-radius: 9px;
+}
+.kart-charge b {
+  display: block;
+  background: currentColor;
+  height: 100%;
+  border-radius: inherit;
+}
+.kart-charge.full {
+  color: #88ffcf;
+}
+.kart-charge svg:last-child {
+  transform: scaleX(-1);
+}
+.kart-kite {
+  position: absolute;
+  top: 26%;
+  font-size: 8cqh;
+}
+@container (max-aspect-ratio: 97/100) {
+  .kart-garage {
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 3cqh;
+    background: linear-gradient(0deg, #073d36 2%, #0d5549f2 35%, transparent 62%);
+  }
+  .kart-setup {
+    width: min(86cqw, 48cqh);
+    gap: 1.38cqh;
+  }
+  .kart-setup h1 {
+    font-size: min(12.9cqw, 6.4cqh);
+    align-self: center;
+  }
+  .kart-place {
+    font-size: clamp(13px, 2.4cqh, 20px);
+    align-self: center;
+  }
+  .kart-choose button {
+    font-size: clamp(12px, 2cqh, 19px);
+    padding: 0.25em;
+  }
+  .kart-badge {
+    width: min(14cqw, 8cqh);
+  }
+  .kart-padhint {
+    margin-top: -1.2cqh;
+  }
+  .kart-name {
+    top: 3%;
+    bottom: auto;
+    left: 50%;
+  }
+  .kart-tip,
+  .kart-curve {
+    top: 13cqh;
+  }
+  .kart-steer,
+  .kart-item,
+  .kart-drift {
+    bottom: 6cqh;
+  }
+  .kart button.kart-steer {
+    bottom: 8.5cqh;
+    width: min(41cqw, 245px);
+  }
+  .kart-item:not(.pad) {
+    right: 4.3cqw;
+    bottom: calc(6cqh + var(--diam) + 16px);
+  }
+  .kart-charge {
+    bottom: 25cqh;
+  }
+}
+@container (max-height:455px) {
+  .kart-setup {
+    gap: 2cqh;
+  }
+  .kart-setup h1 {
+    font-size: min(6.5cqw, 11.5cqh);
+  }
+  .kart-padhint {
+    font-size: 11px;
+  }
+  .kart-choose button {
+    flex-direction: row;
+    font-size: 13px;
+    gap: 0.19em;
+  }
+  .kart-badge {
+    width: min(6cqw, 11cqh);
+  }
+  .kart-pedal {
+    min-height: 32px;
+  }
+  .kart-go {
+    min-height: 40px;
+  }
+  .kart-card {
+    padding: 12px 22px;
+    gap: 7px;
+    border-radius: 18px;
+  }
+  .kart-card p {
+    display: none;
+  }
+  .kart-medal {
+    font-size: 22px;
+  }
+  .kart-card small {
+    font-size: 12px;
+  }
+  .kart-stats div {
+    padding: 0.22em;
+  }
+  .kart-card .kart-go {
+    min-height: 38px;
+  }
+  .kart-links button {
+    min-height: 33px;
+  }
+}
+@container (max-width:610px) and (min-aspect-ratio:97/100) {
+  .kart-setup {
+    width: 49cqw;
+  }
+  .kart-garage {
+    padding-left: 3cqw;
+  }
+  .kart-item:not(.pad) {
+    right: 4cqw;
+    bottom: calc(7cqh + var(--diam) + 14px);
+  }
+  .kart-tip,
+  .kart-curve {
+    top: 18cqh;
+  }
+  .kart button.kart-steer {
+    width: 33cqw;
+  }
+}
+.kart-steer small {
+  color: var(--milk);
+}
+.kart-count.wait {
+  font-size: clamp(15px, 3.8cqh, 26px);
+}
+@container (max-width:380px) {
+  .kart-position {
+    font-size: 13px;
+  }
+  .kart-speed {
+    font-size: 12px;
+  }
+}

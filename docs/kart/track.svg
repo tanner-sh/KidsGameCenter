@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+  width="1080" height="488" viewBox="0 0 1080 488" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+  <title id="title">松果溪谷 · 720 米赛道示意</title>
+  <desc id="desc">从下方方格线向右发车，依次过水车弯 A 门、溪桥补给、松林弯内侧 B 门或外侧补给、花田 C 门，最后冲刺 120 米。</desc>
+  <defs>
+    <linearGradient id="grass" x2="0" y2="1">
+      <stop stop-color="#d2ebbe"/>
+      <stop offset="1" stop-color="#e9f2c8"/>
+    </linearGradient>
+    <pattern id="checker" width="20" height="20" patternUnits="userSpaceOnUse">
+      <rect width="20" height="20" fill="#fffdfa"/>
+      <path fill="#19433e" d="M0 0H10V10H0zM10 10H20V20H10z"/>
+    </pattern>
+    <path id="course" d="M615 390H820C1037 390 1037 104 820 104C641 104 670 234 530 234C398 234 380 100 238 100C42 100 28 390 237 390Z"/>
+    <path id="creek" d="M555 -20C561 65 643 124 710 201S914 211 868 322S753 422 846 529"/>
+    <g id="tree">
+      <ellipse cy="20" rx="19" ry="6" fill="#5f9859" opacity=".22"/>
+      <rect x="-3" y="10" width="6" height="13" rx="3" fill="#9f7447"/>
+      <path d="M0-23L-18 14Q-18 19 0 19T18 14Z" fill="#29745c"/>
+      <path d="M0-29L-15 2Q-15 7 0 7T15 2Z" fill="#4e9b6a"/>
+      <path d="M0-29L-2 7Q-15 6-15 2Z" fill="#80bc65"/>
+    </g>
+    <g id="grove">
+      <use xlink:href="#tree" transform="translate(-27 5) scale(.75)"/>
+      <use xlink:href="#tree" transform="translate(0 -7) scale(1.12)"/>
+      <use xlink:href="#tree" transform="translate(22 11) scale(.9)"/>
+    </g>
+    <g id="flowers">
+      <path d="M0 0V-13M18 3V-5" stroke="#67a35b" stroke-width="3" stroke-linecap="round"/>
+      <path d="M-6-13H6M0-19V-7" stroke="#fffbdd" stroke-width="8" stroke-linecap="round"/>
+      <circle cy="-13" r="4" fill="#ffa339"/>
+      <circle cx="18" cy="-7" r="7" fill="#f79763"/>
+      <circle cx="18" cy="-7" r="3" fill="#fff4ae"/>
+    </g>
+    <g id="arrow" fill="none" stroke="#99643d" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-8-9L0 0-8 9M3-9L11 0 3 9"/>
+    </g>
+    <g id="bell">
+      <circle r="24" fill="#096d5e" stroke="#ffffeb" stroke-width="4"/>
+      <path d="M0-12V-15" stroke="#ffcf50" stroke-width="4" stroke-linecap="round"/>
+      <circle cy="9.5" r="4" fill="#fff5aa"/>
+      <path d="M-13 7Q-10 4-10-2C-10-16 10-16 10-2Q10 4 13 7Z" fill="#ffce51"/>
+      <path d="M-6-1Q-6-6-3-7" stroke="#fff6b1" stroke-width="3" fill="none" stroke-linecap="round"/>
+    </g>
+    <g id="supply">
+      <rect x="-21" y="-21" width="42" height="42" rx="12" fill="#bf5935" stroke="#ffffef" stroke-width="4"/>
+      <path d="M-11-4H11V11H-11Z" fill="#ffd66c"/>
+      <path d="M-13-4H13M0-6V11" fill="none" stroke="#fff7dc" stroke-width="4"/>
+      <path d="M0-5Q-13-14-7-14Q-1-14 0-5Q13-14 7-14Q1-14 0-5" fill="none" stroke="#fff7dc" stroke-width="2.5"/>
+    </g>
+    <g id="mill">
+      <path d="M-47 8H12V48H-47Z" fill="#f7d79a"/>
+      <path d="M-57 10L-19-27L22 10Z" fill="#b45e38"/>
+      <rect x="-35" y="20" width="13" height="28" rx="6" fill="#9c5c3f"/>
+      <g transform="translate(18 27)" fill="#fff2c2" stroke="#995937" stroke-width="6">
+        <circle r="26"/>
+        <path d="M-25 0H25M0-25V25M-18-18L18 18M-18 18L18-18"/>
+        <circle r="6"/>
+      </g>
+    </g>
+  </defs>
+
+  <rect width="1080" height="488" rx="26" fill="url(#grass)"/>
+  <path fill="#aedb9f" opacity=".5" d="M0 172Q200 115 341 167T514 288L350 265Q174 230 0 334ZM768 0Q785 62 907 135T1080 170V26Q1080 0 1054 0Z"/>
+  <g fill="none" stroke-linecap="round">
+    <use xlink:href="#creek" stroke="#9ac789" stroke-width="65"/>
+    <use xlink:href="#creek" stroke="#9adce0" stroke-width="52"/>
+    <use xlink:href="#creek" stroke="#6bc8cc" stroke-width="34"/>
+    <use xlink:href="#creek" stroke="#efffff" stroke-width="3" stroke-dasharray="20 64 6 35"/>
+  </g>
+  <use xlink:href="#grove" x="71" y="53"/>
+  <use xlink:href="#grove" x="332" y="44"/>
+  <use xlink:href="#tree" x="262" y="33"/>
+  <use xlink:href="#tree" x="211" y="51"/>
+  <use xlink:href="#grove" x="221" y="174"/>
+  <use xlink:href="#grove" x="154" y="219"/>
+  <use xlink:href="#grove" x="1001" y="54"/>
+  <use xlink:href="#grove" x="798" y="178"/>
+  <use xlink:href="#grove" x="711" y="308"/>
+  <use xlink:href="#tree" x="671" y="334"/>
+  <use xlink:href="#grove" x="980" y="431"/>
+  <use xlink:href="#mill" x="875" y="215"/>
+  <g fill="#fdf9c5">
+    <ellipse cx="220" cy="294" rx="70" ry="40" opacity=".56"/>
+    <ellipse cx="320" cy="343" rx="54" ry="24" opacity=".56"/>
+  </g>
+  <use xlink:href="#flowers" x="175" y="299"/>
+  <use xlink:href="#flowers" x="208" y="324"/>
+  <use xlink:href="#flowers" x="225" y="282"/>
+  <use xlink:href="#flowers" x="264" y="309"/>
+  <use xlink:href="#flowers" x="310" y="347"/>
+  <use xlink:href="#flowers" x="59" y="390"/>
+  <use xlink:href="#flowers" x="116" y="437"/>
+  <use xlink:href="#flowers" x="455" y="450"/>
+  <use xlink:href="#flowers" x="736" y="459"/>
+  <use xlink:href="#flowers" x="1030" y="291"/>
+
+  <g fill="none" stroke-linejoin="round">
+    <use xlink:href="#course" stroke="#47704c" opacity=".23" stroke-width="60" y="6"/>
+    <use xlink:href="#course" stroke="#c18c54" stroke-width="54"/>
+    <use xlink:href="#course" stroke="#fff6d5" stroke-width="48"/>
+    <use xlink:href="#course" stroke="#f7c583" stroke-width="39"/>
+    <use xlink:href="#course" stroke="#ffdc9b" stroke-width="31"/>
+    <use xlink:href="#course" stroke="#fff5ce" stroke-width="3" stroke-dasharray="12 11"/>
+  </g>
+  <g>
+    <use xlink:href="#arrow" transform="translate(740 390)"/>
+    <use xlink:href="#arrow" transform="translate(961 322) rotate(-58)"/>
+    <use xlink:href="#arrow" transform="translate(948 155) rotate(-132)"/>
+    <use xlink:href="#arrow" transform="translate(749 113) rotate(163)"/>
+    <use xlink:href="#arrow" transform="translate(530 234) rotate(180)"/>
+    <use xlink:href="#arrow" transform="translate(200 105) rotate(165)"/>
+    <use xlink:href="#arrow" transform="translate(86 249) rotate(90)"/>
+    <use xlink:href="#arrow" transform="translate(134 357) rotate(39)"/>
+    <use xlink:href="#arrow" transform="translate(405 390)"/>
+    <rect x="600" y="366" width="30" height="48" fill="url(#checker)"/>
+  </g>
+
+  <g fill="none" stroke="#436150" stroke-width="2.5" stroke-linecap="round">
+    <path d="M837 83V56M655 143L610 98H578M384 108L427 65M341 173L313 208H278M249 414V438M615 416V436"/>
+  </g>
+  <use xlink:href="#bell" x="837" y="105"/>
+  <use xlink:href="#supply" x="670" y="160"/>
+  <use xlink:href="#bell" x="341" y="159"/>
+  <use xlink:href="#supply" x="374" y="119"/>
+  <use xlink:href="#bell" x="249" y="390"/>
+
+  <g fill="#174d41" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" text-anchor="middle">
+    <text x="837" y="46">A · 水车弯</text>
+    <text x="561" y="89">溪桥补给</text>
+    <text x="457" y="51">外线补给</text>
+    <text x="293" y="235">B · 松林内线</text>
+    <text x="249" y="466">C · 花田弯</text>
+    <text x="615" y="464">起点 / 终点</text>
+    <text x="504" y="311" font-size="36" letter-spacing="4">松果溪谷</text>
+    <text x="502" y="341" font-size="20" font-weight="500">逆时针 · 单圈 720 米</text>
+  </g>
+</svg>

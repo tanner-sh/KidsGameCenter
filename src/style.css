@@ -410,3 +410,19 @@ input {
     padding: 3px;
   }
 }
+
+.using-pad button:focus {
+  outline: 4px solid #ffca34;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 8px #13564a;
+}
+.pad-note {
+  padding: 0.35em 1em;
+  color: #fffdea;
+  background: #14634e;
+  border-radius: 20px;
+}
+.card-garden .game-tags span {
+  background: #c7ebdc;
+  color: #225b4b;
+}

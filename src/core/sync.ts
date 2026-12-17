@@ -18,7 +18,7 @@ import {
   stars,
   shop,
 } from './profile'
-import { slotValue, writeSlot, pending, scan, mark, acknowledge } from './storage'
+import { slotValue, writeSlot, pending, scan, mark, acknowledge, invalidateSlot } from './storage'
 export function save() {
   if (state.value !== 'ready') return
   localStorage[cacheKey()] = JSON.stringify(profile)
@@ -114,8 +114,10 @@ async function receive(data: any, sent: Slot[]) {
         opened.value &&
         slotInfo.get(s.slot)?.game.id === opened.value &&
         slotInfo.get(s.slot)?.type !== 'max'
-      )
+      ) {
+        invalidateSlot(s.slot)
         resetRound.value++
+      }
     }
     if (updated || current !== s.value) mark(s.slot)
     versions[s.slot] = s.rev

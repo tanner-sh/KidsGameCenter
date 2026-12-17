@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { computed, ref, watch, provide, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import {
   Speech,
   MessageCircleOff,
@@ -12,6 +12,7 @@ import {
   Play,
   RotateCcw,
 } from '@lucide/vue'
+import { createPad, padKey } from './sdk/gamepad'
 import GameHost from './runtime/GameHost.vue'
 
 import Animal from './Animal.vue'
@@ -134,7 +135,42 @@ watch(round, () => {
   loaded.value = false
   error.value = false
 })
+const pad = createPad(
+  () => {
+    if (locked.value || rewards.value || document.hidden) return 'off'
+    if (!current.value)
+      return visibleGames.value.some((g) => g.input.includes('gamepad')) ? 'lobby' : 'off'
+    if (!current.value.input.includes('gamepad') || !loaded.value) return 'off'
+    return paused.value ? 'menu' : 'game'
+  },
+  () => {
+    if (current.value?.input.includes('gamepad')) paused.value = true
+  },
+)
+provide(padKey, pad)
+const confirmRestart = ref(false)
+watch(paused, () => {
+  pad.reset()
+  confirmRestart.value = false
+})
+watch(
+  [paused, confirmRestart, () => pad.state.lost, locked],
+  () => {
+    if (paused.value && pad.state.active && !locked.value)
+      document.querySelector<HTMLElement>('.game .veil [data-default]')?.focus()
+  },
+  { flush: 'post' },
+)
+function useTouch() {
+  pad.touch()
+  paused.value = false
+}
 function restart() {
+  if (pad.restart && !confirmRestart.value) {
+    confirmRestart.value = true
+    return
+  }
+  pad.restart?.()
   round.value++
   paused.value = false
 }
@@ -180,6 +216,7 @@ function openGame(g: Game, air = false) {
   if (g.lobby.voice && !air) speak(g.lobby.voice)
 }
 function home() {
+  pad.state.lost = false
   current.value = undefined
   paused.value = false
   silence()
@@ -218,6 +255,17 @@ watch(active, (value) => {
 watch(current, (g) => (opened.value = g?.id || ''))
 onMounted(() => {
   const abort = new AbortController()
+  pad.mount(abort.signal)
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (current.value?.input.includes('gamepad') && e.key === 'Escape' && !e.repeat && !locked.value) {
+        if (paused.value && !pad.state.lost) paused.value = false
+        else paused.value = true
+      }
+    },
+    { signal: abort.signal },
+  )
   document.addEventListener(
     'visibilitychange',
     () => {
@@ -282,6 +330,12 @@ onMounted(() => {
           <span v-if="offline" class="offline-tag">离线游玩</span>
         </div>
 
+        <p
+          v-if="visibleGames.some((g) => g.input.includes('gamepad')) && pad.state.status === 'ready'"
+          class="pad-note"
+        >
+          {{ pad.state.active ? '十字键选择 · A 确认' : '按 A 使用手柄' }}
+        </p>
         <div class="game-grid" :class="{ paired: visibleGames.length % 2 === 0 }">
           <GameCard
             v-for="g in visibleGames"
@@ -342,15 +396,32 @@ onMounted(() => {
     <div v-if="paused && !locked" class="veil">
       <div class="panel mini">
         <Animal kind="bear" />
-        <h2>休息一下</h2>
-        <button class="secondary" @click="update ? upgrade() : refreshApp()">
-          {{ update ? '安装新版本' : '检查更新 / 刷新' }}
-        </button>
-        <div class="actions">
-          <button class="circle" aria-label="回到大厅" @click="home"><House /></button>
-          <button class="primary" @click="paused = false"><Play />继续玩</button>
-          <button class="circle" aria-label="重新开始" @click="restart"><RotateCcw /></button>
-        </div>
+        <template v-if="pad.state.lost">
+          <h2>手柄断开了</h2>
+          <p>重新连接手柄后，按 A 绑定</p>
+          <button class="primary" @click="useTouch">用触屏继续</button>
+          <button class="secondary" @click="home">回到大厅</button>
+        </template>
+        <template v-else-if="confirmRestart">
+          <h2>放弃这局重新开始？</h2>
+          <button data-pad data-default data-back class="secondary" @click="confirmRestart = false">
+            取消
+          </button>
+          <button data-pad class="primary" @click="restart">放弃并重开</button>
+        </template>
+        <template v-else>
+          <h2>休息一下</h2>
+          <button class="secondary" @click="update ? upgrade() : refreshApp()">
+            {{ update ? '安装新版本' : '检查更新 / 刷新' }}
+          </button>
+          <div class="actions">
+            <button data-pad class="circle" aria-label="回到大厅" @click="home"><House /></button>
+            <button data-pad data-default data-back class="primary" @click="paused = false">
+              <Play />继续玩
+            </button>
+            <button data-pad class="circle" aria-label="重新开始" @click="restart"><RotateCcw /></button>
+          </div>
+        </template>
       </div>
     </div>
   </div>
