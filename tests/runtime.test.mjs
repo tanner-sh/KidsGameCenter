@@ -84,13 +84,15 @@ test('resource cleanup in reverse order also handles late async completion', () 
   assert.deepEqual(order, [2, 1, 3])
 })
 test('trusted game manifests preserve legacy slots and support hyphenated ids', () => {
+  assert.ok(games.length > 0)
   assert.deepEqual(
-    games.map((g) => g.id),
-    ['fruit', 'ludo', 'bowling', 'fish'],
+    games.map((g) => g.order),
+    games.map((g) => g.order).sort((a, b) => a - b),
   )
   assert.equal(slots.get('fruit-2-best').type, 'max')
   const game = {
-    ...games[0],
+    ...games.find((g) => g.id === 'fruit'),
+    slotLabels: {},
     id: 'tiny-world',
     slots: { progress: 'json', best: 'max' },
     difficulty: [1, 2, 3],

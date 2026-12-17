@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict'
+import { games } from '../backend/catalog.mjs'
 import { player } from './player.mjs'
 
 const { page, click, close, admin, post, errors, id } = await player()
 const ctx = page.context()
 const grant = () => page.evaluate(() => JSON.parse(localStorage['forest-offline'] || 'null'))
 const downloaded = () =>
-  page.waitForFunction(() => [...document.querySelectorAll('.pack-state.cached')].length === 3, null, {
-    timeout: 30000,
-  })
+  page.waitForFunction(
+    (n) => document.querySelectorAll('.pack-state.cached').length === n,
+    games.filter((g) => g.offline).length,
+    {
+      timeout: 30000,
+    },
+  )
 try {
   const device = (await post(admin, 'dashboard')).devices.find((d) => d.child === id)
   assert.equal(device.offlineDays, 1)
@@ -35,6 +40,9 @@ try {
   await page.reload()
   await downloaded()
   await page.getByText('离线游玩').waitFor()
+  await click('潜入海底乐园')
+  await page.waitForSelector('.fish-root .ocean-canvas')
+  await click('回到大厅')
   await click('进入霓虹球道')
   await page.getByText('挑选能量球皮肤').waitFor()
   await click('星星球瓶')

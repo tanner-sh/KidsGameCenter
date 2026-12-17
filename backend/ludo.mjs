@@ -1,28 +1,15 @@
-import { randomInt, randomUUID } from 'node:crypto'
+import { changeRoom } from './rooms.mjs'
+import { randomUUID } from 'node:crypto'
 import { one } from './store.mjs'
 import { check } from './auth.mjs'
 import * as L from '../shared/ludo.mjs'
 
-const rooms = new Map()
-const TTL = 30 * 60 * 1000
+const startedAt = Date.now()
 const clean = (s, n) =>
   String(s ?? '')
     .replace(/[\u0000-\u001f<>]/g, '')
     .trim()
     .slice(0, n)
-
-setInterval(() => {
-  const now = Date.now()
-  for (const [code, room] of rooms) if (now - room.updated > TTL) rooms.delete(code)
-}, 60000).unref()
-
-function newCode() {
-  for (let i = 0; i < 40; i++) {
-    const code = String(randomInt(1000, 10000))
-    if (!rooms.has(code)) return code
-  }
-  throw Object.assign(Error('房间已满，请稍后再试'), { status: 503 })
-}
 
 function view(room, did) {
   return {
@@ -52,7 +39,15 @@ function view(room, did) {
 export function ludo(b, c, push) {
   check(!!c.device, '设备未授权', 401)
   const child = c.device.mode === 'shared' ? c.device.active : c.device.child
-  check(!!child, '请先选择档案', 403)
+  check(
+    child && !c.device.paused && one('SELECT 1 FROM children WHERE id=? AND archived=0', child),
+    '请先选择档案',
+    403,
+  )
+  return changeRoom(b, push, (room, now) => applyAction(b, c, child, room, now))
+}
+
+function applyAction(b, c, child, room, now) {
   const did = c.did + ':' + child
   const allowed = (id) =>
     JSON.parse(one('SELECT settings FROM children WHERE id=?', id)?.settings || '{}').options?.ludo
@@ -60,11 +55,9 @@ export function ludo(b, c, push) {
   const raceOK = () => check(allowed(child), '家长已关闭竞赛，请选择合作模式')
 
   const action = b?.action
-  const now = Date.now()
+  const { code } = room
 
   if (action === 'create') {
-    check(rooms.size < 100, '房间过多，请稍后再试', 503)
-    const code = newCode()
     const level = [1, 2].includes(b.level) ? b.level : 1
     const mode = b.mode === 'coop' ? 'coop' : 'race'
     if (mode === 'race') raceOK()
@@ -72,7 +65,7 @@ export function ludo(b, c, push) {
     const avatar = clean(b.avatar, 12) || 'fox'
     const ship = L.SHIPS.includes(b.ship) ? b.ship : 'rocket'
     const theme = L.THEMES.includes(b.theme) ? b.theme : 'cosmos'
-    const room = {
+    Object.assign(room, {
       code,
       host: did,
       size: [1, 2, 4].includes(b.size) ? b.size : L.LEVELS[level].planes,
@@ -82,25 +75,18 @@ export function ludo(b, c, push) {
       status: 'waiting',
       seq: 1,
       events: [],
-      updated: now,
       members: [{ id: randomUUID(), did, child, last: now, name, avatar, ship, ai: 0 }],
       state: null,
-    }
-    rooms.set(code, room)
+    })
     return view(room, did)
   }
 
-  const code = String(b?.code ?? '').trim()
-  check(/^\d{4}$/.test(code), '请输入 4 位房间号')
-  const room = rooms.get(code)
-  check(!!room, '房间不存在或已结束', 404)
   const member = room.members.find((m) => m.did === did)
   check(action === 'join' || !!member, '座位已交给太空伙伴', 403)
   if (member) {
     member.last = now
-    room.updated = now
     // A live peer can take over the host duties after the grace period.
-    const absent = room.members.filter((m) => !m.ai && now - m.last > 45000)
+    const absent = room.members.filter((m) => !m.ai && now - Math.max(m.last, startedAt) > 45000)
     if (absent.length) {
       if (room.status === 'waiting') room.members = room.members.filter((m) => !absent.includes(m))
       else
@@ -112,7 +98,6 @@ export function ludo(b, c, push) {
       if (!room.members.some((m) => m.did === room.host)) room.host = room.members.find((m) => !m.ai).did
       room.events = []
       room.seq++
-      push('ludo:' + code)
     }
   }
   if (action !== 'leave' && action !== 'state' && action !== 'join') {
@@ -134,7 +119,6 @@ export function ludo(b, c, push) {
         existing.avatar = avatar
         existing.ship = ship
         room.seq++
-        push('ludo:' + code)
       }
       return view(room, did)
     }
@@ -142,7 +126,6 @@ export function ludo(b, c, push) {
     check(room.members.length < 4, '房间已经满员啦')
     room.members.push({ id: randomUUID(), did, child, last: now, name, avatar, ship, ai: 0 })
     room.seq++
-    push('ludo:' + code)
     return view(room, did)
   }
 
@@ -159,7 +142,6 @@ export function ludo(b, c, push) {
     const [name, avatar] = bots[room.members.length % bots.length]
     room.members.push({ id: randomUUID(), did: '', name, avatar, ai: room.level === 1 ? 1 : 2 })
     room.seq++
-    push('ludo:' + code)
     return view(room, did)
   }
 
@@ -170,7 +152,6 @@ export function ludo(b, c, push) {
     check(Number.isInteger(idx) && idx > 0 && idx < room.members.length, '无法移除该座位')
     room.members.splice(idx, 1)
     room.seq++
-    push('ludo:' + code)
     return view(room, did)
   }
 
@@ -187,7 +168,6 @@ export function ludo(b, c, push) {
     if (b.mode === 'race' || b.mode === 'coop') room.mode = b.mode
     if (L.THEMES.includes(b.theme)) room.theme = b.theme
     room.seq++
-    push('ludo:' + code)
     return view(room, did)
   }
 
@@ -220,7 +200,6 @@ export function ludo(b, c, push) {
     room.status = 'playing'
     room.events = []
     room.seq++
-    push('ludo:' + code)
     return view(room, did)
   }
 
@@ -242,7 +221,6 @@ export function ludo(b, c, push) {
     })
     room.events = []
     room.seq++
-    push('ludo:' + code)
     return view(room, did)
   }
 
@@ -253,7 +231,6 @@ export function ludo(b, c, push) {
     if (action === 'support') check(Number.isInteger(b.to), '请选择伙伴')
     room.events = action === 'support' ? L.support(room.state, b.to, b.kind) : L.useBoost(room.state)
     room.seq++
-    push('ludo:' + code)
     return view(room, did)
   }
 
@@ -264,7 +241,6 @@ export function ludo(b, c, push) {
     check(room.state.phase === 'roll', '现在不能掷骰子')
     room.events = L.rollDice(room.state)
     room.seq++
-    push('ludo:' + code)
     return view(room, did)
   }
 
@@ -276,7 +252,6 @@ export function ludo(b, c, push) {
     check(Number.isInteger(b.plane), '请选择飞船')
     room.events = L.move(room.state, b.plane)
     room.seq++
-    push('ludo:' + code)
     return view(room, did)
   }
 
@@ -289,7 +264,6 @@ export function ludo(b, c, push) {
     if (Number.isInteger(b.seq) && b.seq !== room.seq) return view(room, did)
     room.events = L.autoStep(room.state)
     room.seq++
-    push('ludo:' + code)
     return view(room, did)
   }
 
@@ -299,26 +273,15 @@ export function ludo(b, c, push) {
       room.events = []
       if (room.status === 'waiting') {
         room.members.splice(idx, 1)
-        const nextHuman = room.members.find((m) => !m.ai)
-        if (!nextHuman) rooms.delete(code)
-        else {
-          if (room.host === did) room.host = nextHuman.did
-          room.seq++
-          push('ludo:' + code)
-        }
       } else {
         // 对局中离开转为电脑托管，不打断其他人
         room.members[idx].ai = room.level === 1 ? 1 : 2
         room.members[idx].did = ''
         if (room.state?.players[idx]) room.state.players[idx].ai = room.members[idx].ai
-        const nextHuman = room.members.find((m) => !m.ai)
-        if (!nextHuman) rooms.delete(code)
-        else {
-          if (room.host === did) room.host = nextHuman.did
-          room.seq++
-          push('ludo:' + code)
-        }
       }
+      const nextHuman = room.members.find((m) => !m.ai)
+      if (room.host === did && nextHuman) room.host = nextHuman.did
+      room.seq++
     }
     return { ok: true }
   }

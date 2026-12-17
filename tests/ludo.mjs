@@ -72,11 +72,14 @@ try {
   const first = await read()
   assert.equal(first.state.size, 1)
   assert.equal(first.state.mode, 'coop')
+  assert.equal(first.state.rolls, 0)
   await pageA.getByRole('button', { name: '掷骰子' }).click()
-  await pageB.getByText(/掷出了|起飞咯|轮到/).waitFor()
+  // A peer can receive the roll and automatic move together, skipping the temporary banner.
+  await pageB.locator('.play-shell[data-rolls="1"]').waitFor()
   await ctxB.setOffline(true)
   // The same expected sequence must not advance the room a second time.
-  await action(pageA, 'roll', { seq: first.seq, roundId: first.roundId })
+  const duplicate = await action(pageA, 'roll', { seq: first.seq, roundId: first.roundId })
+  assert.equal(duplicate.state.rolls, 1)
   await pageA.waitForTimeout(1900)
   await ctxB.setOffline(false)
   await pageB.getByLabel('回到大厅', { exact: true }).first().click()

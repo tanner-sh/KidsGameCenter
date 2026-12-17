@@ -10,15 +10,15 @@ import {
   nextTick,
   type Component,
 } from 'vue'
-import { context, contextKey, type GameInstance } from './context'
+import { context, contextKey, type GameInstance, type Launch } from './context'
 import type { Game } from '../core/registry'
 import { load } from '../engines/entries'
 import { remember } from '../offline'
-const props = defineProps<{ game: Game; level: number; paused: boolean }>()
-const emit = defineEmits<{ ready: []; failed: [] }>()
+const props = defineProps<{ game: Game; launch: Launch; level: number; paused: boolean }>()
+const emit = defineEmits<{ ready: []; failed: []; home: [] }>()
 const root = ref<HTMLElement>(),
   view = shallowRef<Component>()
-const ctx = context(props.game, props.level)
+const ctx = context(props.game, props.level, props.launch, () => emit('home'))
 provide(contextKey, ctx)
 ctx.loop.onError = ctx.clock.onError = fail
 defineExpose({ progressSlot: () => ctx.progressSlot })

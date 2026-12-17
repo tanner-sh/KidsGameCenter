@@ -212,7 +212,6 @@ export function createBowlingRenderer(
   let webgl = false
   let destroyed = false
   let skin: BallSkin = initialSkin
-  let bumpersOn = true
   let bumperFlashL = 0
   let bumperFlashR = 0
   let animTime = 0
@@ -593,7 +592,6 @@ export function createBowlingRenderer(
   }
 
   function setBumpers(enabled: boolean) {
-    bumpersOn = enabled
     if (bumperLeft) bumperLeft.visible = enabled
     if (bumperRight) bumperRight.visible = enabled
   }

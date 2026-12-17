@@ -4,7 +4,14 @@ import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   worker: { format: 'es' },
-  build: { manifest: true },
+  build: {
+    manifest: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: { groups: [{ name: 'three-core', test: /[/]three[/]build[/]three\.core\.js$/ }] },
+      },
+    },
+  },
   server: { proxy: { '/api': { target: 'http://127.0.0.1:18084', ws: true } } },
   plugins: [
     vue(),
@@ -37,7 +44,10 @@ export default defineConfig({
         runtimeCaching: [
           {
             urlPattern: ({ url, sameOrigin }) =>
-              sameOrigin && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/hands/')),
+              sameOrigin &&
+              (url.pathname.startsWith('/assets/') ||
+                url.pathname.startsWith('/hands/') ||
+                url.pathname.startsWith('/game-assets/')),
             handler: 'CacheFirst',
             options: {
               cacheName: 'forest-packs-v2',

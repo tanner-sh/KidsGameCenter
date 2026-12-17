@@ -4,6 +4,22 @@ export function input(signal: AbortSignal, enabled: () => boolean) {
   signal.addEventListener('abort', clear)
   return {
     pointers,
+    keyboard(handle: (event: KeyboardEvent) => void) {
+      window.addEventListener(
+        'keydown',
+        (e) => {
+          if (
+            !enabled() ||
+            e.defaultPrevented ||
+            (e.target instanceof HTMLElement &&
+              e.target.closest('button,input,select,textarea,[contenteditable]'))
+          )
+            return
+          handle(e)
+        },
+        { signal },
+      )
+    },
     clear,
     point(e: PointerEvent, el: Element, w: number, h: number) {
       const r = el.getBoundingClientRect()

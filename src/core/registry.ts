@@ -1,5 +1,27 @@
 import { catalog } from '../../shared/catalog.mjs'
+export type GameMode = { id: string; name: string; hint: string; competitive?: boolean }
+export type GameSetting = { key: string; label: string; default: boolean }
+export type Metric = {
+  key: string
+  label?: string
+  unit?: string
+  aggregate?: 'sum' | 'max'
+  ratioOf?: string
+}
 export interface Game {
+  lobby: {
+    icon: string
+    theme: 'garden' | 'space' | 'neon' | 'ocean'
+    action: string
+    tags: string[]
+    modes?: GameMode[]
+    gestureAction?: string
+    voice?: string
+  }
+  assets?: string[]
+  settings: GameSetting[]
+  metrics: Metric[]
+  slotLabels?: Record<string, string>
   id: string
   name: string
   kind: string
@@ -19,6 +41,12 @@ export interface Game {
   schemaVersion: number
   slots: Record<string, string>
   performance: { targetFPS: number; fallbackFPS: number }
+}
+export function setting(game: Game, options: Record<string, unknown> | undefined, key: string) {
+  const value = options?.[key]
+  return typeof value === 'boolean'
+    ? value
+    : (game.settings.find((s) => s.key === key)?.default ?? false)
 }
 const registry = catalog(
   import.meta.glob<Game>('../games/*/manifest.json', { eager: true, import: 'default' }),

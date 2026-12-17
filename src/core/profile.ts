@@ -27,12 +27,7 @@ export function defaults() {
       {
         minutes: number
         level: number
-        assist?: boolean
-        competition?: boolean
-        calm?: boolean
-        fast?: boolean
-        cameraMotion?: boolean
-        slowmo?: boolean
+        [key: string]: boolean | number | undefined
       }
     >,
     plays: {} as Record<string, Record<string, number>>,

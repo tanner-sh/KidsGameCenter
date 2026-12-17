@@ -12,5 +12,5 @@ const entries = existsSync(root)
         }),
     )
   : read('dist/catalog.json')
-export const { games, slots, badges } = catalog(entries)
+export const { games, slots, badges, counters } = catalog(entries)
 export const byId = new Map(games.map((g) => [g.id, g]))

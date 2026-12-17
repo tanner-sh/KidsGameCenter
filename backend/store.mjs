@@ -26,12 +26,13 @@ CREATE TABLE IF NOT EXISTS codes(code TEXT PRIMARY KEY,kind TEXT,expires INTEGER
 CREATE TABLE IF NOT EXISTS children(id TEXT PRIMARY KEY,settings TEXT,pattern TEXT,archived INTEGER DEFAULT 0,rev INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,token TEXT UNIQUE,name TEXT,mode TEXT,child TEXT,active TEXT,expires INTEGER,last INTEGER,game TEXT,paused INTEGER,offline INTEGER);
 CREATE TABLE IF NOT EXISTS usage(child TEXT,device TEXT,date TEXT,game TEXT,seconds INTEGER,plays INTEGER,PRIMARY KEY(child,device,date,game));
-CREATE TABLE IF NOT EXISTS rounds(child TEXT, id TEXT, date TEXT, game TEXT, mode TEXT, seconds INTEGER, combo INTEGER, cuts INTEGER, recipes INTEGER, goals INTEGER, helps INTEGER, wins INTEGER, missions INTEGER, rolls INTEGER, hits INTEGER, pins INTEGER, strikes INTEGER, spares INTEGER, PRIMARY KEY(child,id));
+CREATE TABLE IF NOT EXISTS rounds(child TEXT, id TEXT, date TEXT, game TEXT, mode TEXT, seconds INTEGER, PRIMARY KEY(child,id));
 CREATE INDEX IF NOT EXISTS rounds_date ON rounds(date,child);
 CREATE TABLE IF NOT EXISTS saves(child TEXT,slot TEXT,value TEXT,rev INTEGER,updated INTEGER,PRIMARY KEY(child,slot));
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,child TEXT,time INTEGER,kind TEXT,label TEXT,amount INTEGER);
 CREATE TABLE IF NOT EXISTS audit(time INTEGER,actor TEXT,action TEXT);
 CREATE TABLE IF NOT EXISTS shop(id TEXT PRIMARY KEY,name TEXT,cost INTEGER);
+CREATE TABLE IF NOT EXISTS ludo_rooms(code TEXT PRIMARY KEY, updated INTEGER NOT NULL, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);
 `)
 export const run = (q, ...a) => db.prepare(q).run(...a)

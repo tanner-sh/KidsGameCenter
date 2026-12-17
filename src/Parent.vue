@@ -6,11 +6,7 @@ import { request, dateKey, live } from './client'
 import { defaults, day, type Child } from './core/profile'
 import { games, slots, slotInfo } from './core/registry'
 import { slotValue } from './core/storage'
-import { policies } from '../shared/offline.mjs'
-import {
-  ready, update, upgrade, downloadPack, removePack, downloaded, bytes,
-  autoDownload, setAutoDownload, persistent, requestPersistence,
-} from './offline'
+import Devices from './Devices.vue'
 import { limits } from './rules'
 import Animal from './Animal.vue'
 import ChildEditor from './ChildEditor.vue'
@@ -62,16 +58,9 @@ const gameName = (id: string) => games.find((g) => g.id === id)?.name || id
 function progressLabel(slot: string) {
   const info = slotInfo.get(slot)
   if (!info) return ''
-  const labels: Record<string, string> = {
-    best: '历史最高',
-    handbest: '挑战 · 隔空',
-    touchbest: '挑战 · 触屏',
-    airbest: '果园 · 隔空',
-    freebest: '果园 · 触屏',
-    totalbest: '累计水果',
-    melonbest: '累计西瓜',
-  }
-  return (info.level === 1 ? '轻松' : '挑战难度') + ' · ' + labels[slot.split('-').at(-1)!]
+  const { game, name, level } = info
+  const difficulty = ['', '轻松', '挑战难度'][level] || '难度 ' + level
+  return [game.name, difficulty, game.slotLabels?.[name] ?? name].join(' · ')
 }
 const online = (d: any) => now.value - d.last < 15000
 const when = (t: number) => (t ? new Date(t).toLocaleString('zh-CN') : '尚未连接')
@@ -211,15 +200,6 @@ function lock(logout = false) {
     .then(init)
     .catch(() => location.reload())
 }
-function openDevice(d: any) {
-  binding.value = {
-    mode: 'single',
-    child: active.value[0]?.id,
-    offlineDays: 0,
-    ...d,
-    paused: !!d.paused,
-  }
-}
 function saveChild(p: Child, pattern?: string) {
   void mutate('child', { id: p.rev ? p.id : '', profile: p, rev: p.rev, pattern })
 }
@@ -250,16 +230,6 @@ async function migrate(p: Child) {
     })
     notice.value = '已导入，原始数据仍保留在本机'
     await refresh()
-  })
-}
-async function download() {
-  await perform(async () => {
-    for (const g of games) {
-      if (!g.offline) continue
-      notice.value = '下载中 · ' + g.name
-      await downloadPack(g.id)
-    }
-    notice.value = '游戏已全部下载到本机'
   })
 }
 const clearText = ref(''),
@@ -471,7 +441,7 @@ onMounted(() => {
                   )"
                   :key="s.slot"
                 >
-                  {{ progressLabel(s.slot) }} · {{ s.value }} ·
+                  {{ progressLabel(s.slot) }} · {{ s.value ?? '已存档' }} ·
                   {{ when(s.updated) }}
                 </p>
                 <div class="row">
@@ -524,107 +494,21 @@ onMounted(() => {
           v-model:start="start"
           v-model:end="end"
         />
-        <template v-if="tab === 3">
-          <section class="box" v-if="binding">
-            <h3>{{ binding.code ? '批准新设备' : '修改设备' }}</h3>
-            <label>名称<input v-model="binding.name" /></label>
-            <label
-              >模式<select v-model="binding.mode">
-                <option value="single">专属</option>
-                <option value="shared">共享</option>
-                <option value="guest">访客体验 1 小时</option>
-              </select></label
-            >
-            <label v-if="binding.mode !== 'shared'"
-              >{{ binding.mode === 'guest' ? '参考规则，不同步档案' : '绑定档案'
-              }}<select v-model="binding.child">
-                <option v-for="p in active" :key="p.id" :value="p.id">{{ p.name }}</option>
-              </select></label
-            >
-            <template v-if="binding.mode === 'single'">
-              <label>离线时长
-                <select v-model="binding.offlineDays">
-                  <option v-for="p in policies" :key="p.days" :value="p.days">{{ p.label }}</option>
-                </select>
-              </label>
-              <p v-if="binding.offlineDays">
-                {{ binding.offlineDays === -1 ? '永久离线无需定期联网。' : '从设备最近一次成功同步起算。' }}
-                离线时仍执行本机时间规则，暂停、解绑和规则变更需等设备联网后生效。
-              </p>
-            </template>
-            <p v-else>仅专属设备支持离线游玩。</p>
-            <button class="green" @click="mutate(binding.code ? 'approve' : 'device', binding)">
-              确认绑定</button
-            ><button @click="binding = null">取消</button>
-          </section>
-          <template v-else>
-            <section class="box">
-              <h3>添加游戏设备</h3>
-              <p>用孩子的设备扫码，或在游戏首页输入配对码。申请后请在这里确认。</p>
-              <button class="green" @click="mutate('pair', {}, '')">生成配对码</button>
-              <template v-if="pairCode"
-                ><img :src="qr" width="180" />
-                <h2>{{ pairCode }}</h2>
-                <p>仅一次有效，5 分钟后过期</p></template
-              >
-            </section>
-            <section class="box" v-for="d in dashboard.requests" :key="d.code">
-              <h3>{{ d.name }} 请求绑定</h3>
-              <div class="row">
-                <button class="green" @click="openDevice(d)">审核设备</button
-                ><button @click="mutate('reject', { code: d.code })">拒绝</button>
-              </div>
-            </section>
-            <section class="box" v-for="d in dashboard.devices" :key="d.id">
-              <div class="line">
-                <h3>{{ d.name }}</h3>
-                <span>{{ online(d) ? '🟢 在线' : '离线' }}</span>
-              </div>
-              <p>
-                {{ d.mode === 'shared' ? '共享' : d.mode === 'guest' ? '访客' : '专属' }} ·
-                {{ children.find((p) => p.id === d.active)?.name || '待选择' }} · {{ when(d.last) }}
-                <span v-if="d.mode === 'single'"> · {{ policies.find((p) => p.days === d.offlineDays)?.label }}</span>
-              </p>
-              <div class="row">
-                <button @click="mutate('pause-device', { id: d.id, paused: !d.paused })">
-                  {{ d.paused ? '恢复设备' : '暂停设备' }}</button><button @click="openDevice(d)">
-                  修改</button
-                ><button @click="confirmAction('revoke', { id: d.id }, '撤销这台设备的授权？')">
-                  解绑
-                </button>
-              </div>
-            </section>
-          </template>
-          <section class="box">
-            <h3>本机离线游戏</h3>
-            <label>自动下载和更新
-              <input type="checkbox" :checked="autoDownload" @change="setAutoDownload(!autoDownload)" />
-            </label>
-            <p>已允许离线的专属设备进入大厅后，自动下载可玩的游戏。手动清除的游戏需再次点击下载。</p>
-            <p>{{ persistent === true ? '已获得持久存储权限' : '浏览器可能在空间不足时清理缓存' }}</p>
-            <button v-if="persistent === false" @click="requestPersistence">申请持久存储</button>
-            <p>已校验 {{ downloaded.length }} 款 · {{ (bytes / 1048576).toFixed(2) }} MB</p>
-            <details>
-              <summary>逐款管理</summary>
-              <div v-for="g in games.filter((x) => x.offline)" :key="g.id" class="line">
-                <span>{{ g.name }} · {{ g.version }}</span>
-                <button
-                  :disabled="!ready || busy"
-                  @click="
-                    perform(() => (downloaded.includes(g.id) ? removePack(g.id) : downloadPack(g.id)))
-                  "
-                >
-                  {{ downloaded.includes(g.id) ? '清除缓存' : '下载' }}
-                </button>
-              </div>
-            </details>
-            <button :disabled="!ready || busy" @click="download">全部下载</button
-            ><button v-if="update" @click="upgrade">安装新版本</button>
-            <button @click="confirmAction('leave', {}, '解除本浏览器的游戏设备绑定？')">
-              解除本机绑定
-            </button>
-          </section>
-        </template>
+        <Devices
+          v-if="tab === 3"
+          v-model:binding="binding"
+          v-model:notice="notice"
+          :dashboard="dashboard"
+          :children="children"
+          :pair-code="pairCode"
+          :qr="qr"
+          :busy="busy"
+          :perform="perform"
+          :mutate="mutate"
+          :confirmAction="confirmAction"
+          :online="online"
+          :when="when"
+        />
         <template v-if="tab === 4">
           <section class="box">
             <h3>登录与安全</h3>

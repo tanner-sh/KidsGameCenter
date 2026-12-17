@@ -36,5 +36,97 @@
   "performance": {
     "targetFPS": 60,
     "fallbackFPS": 30
+  },
+  "lobby": {
+    "icon": "🍉",
+    "theme": "garden",
+    "action": "触屏切切",
+    "tags": [],
+    "gestureAction": "隔空切切",
+    "voice": "touch",
+    "modes": [
+      {
+        "id": "free",
+        "name": "欢乐果园",
+        "hint": "慢慢玩，漏掉水果也没关系"
+      },
+      {
+        "id": "timed",
+        "name": "60 秒挑战",
+        "hint": "最后 10 秒，水果加倍！",
+        "competitive": true
+      },
+      {
+        "id": "juice",
+        "name": "果汁小铺",
+        "hint": "按配方收集，调一杯果汁"
+      },
+      {
+        "id": "training",
+        "name": "水果训练营",
+        "hint": "找目标，练习一刀多果"
+      },
+      {
+        "id": "duo",
+        "name": "双人合作",
+        "hint": "左右分工，共做一杯果汁"
+      }
+    ]
+  },
+  "assets": ["hands/hand.task"],
+  "settings": [
+    {
+      "key": "assist",
+      "label": "自适应提示",
+      "default": true
+    },
+    {
+      "key": "competition",
+      "label": "允许计时挑战",
+      "default": true
+    },
+    {
+      "key": "calm",
+      "label": "低刺激模式",
+      "default": false
+    }
+  ],
+  "metrics": [
+    {
+      "key": "cuts",
+      "label": "切开",
+      "unit": "个"
+    },
+    {
+      "key": "combo",
+      "label": "最高",
+      "unit": "连切",
+      "aggregate": "max"
+    },
+    {
+      "key": "recipes",
+      "label": "配方",
+      "unit": "杯"
+    },
+    {
+      "key": "missions"
+    }
+  ],
+  "slotLabels": {
+    "best": "历史最高",
+    "touchbest": "挑战 · 触屏",
+    "handbest": "挑战 · 隔空",
+    "freebest": "果园 · 触屏",
+    "airbest": "果园 · 隔空",
+    "melonbest": "累计西瓜",
+    "totalbest": "累计水果",
+    "mixedbest": "混合输入",
+    "mixedtimebest": "计时混合",
+    "juicerun": "果汁进度",
+    "trainingrun": "训练进度",
+    "duorun": "合作进度",
+    "juicebest": "果汁最高",
+    "trainingbest": "训练最高",
+    "duobest": "合作最高"
   }
 }

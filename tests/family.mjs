@@ -51,7 +51,7 @@ try {
   await post(c, 'dashboard', {}, 401)
   await post(c, 'claim', { code: short, name: 'dup' }, 400)
   await tap(a, '首页')
-  await c.locator('.tile').first().click()
+  await c.locator('[data-game="fruit"] .tile').click()
   await c.waitForSelector('.stage .orchard')
   await c.waitForTimeout(2500)
   await tap(a, '暂停游戏')

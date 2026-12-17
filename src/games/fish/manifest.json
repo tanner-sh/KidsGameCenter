@@ -14,14 +14,7 @@
   "difficulty": [1, 2],
   "offline": true,
   "multiplayer": false,
-  "achievements": [
-    "初次捉鱼",
-    "泡泡连击",
-    "彩虹大潮",
-    "鲸鱼朋友",
-    "海洋图鉴家",
-    "深海小达人"
-  ],
+  "achievements": ["初次捉鱼", "泡泡连击", "彩虹大潮", "鲸鱼朋友", "海洋图鉴家", "深海小达人"],
   "schemaVersion": 1,
   "slots": {
     "progress": "json",
@@ -33,5 +26,53 @@
   "performance": {
     "targetFPS": 60,
     "fallbackFPS": 30
+  },
+  "lobby": {
+    "icon": "🐠",
+    "theme": "ocean",
+    "action": "潜入海底乐园",
+    "tags": ["🫧 三级泡泡炮台", "🐳 10种海洋生物"]
+  },
+  "settings": [
+    {
+      "key": "assist",
+      "label": "显示瞄准虚线",
+      "default": true
+    },
+    {
+      "key": "competition",
+      "label": "允许计时挑战",
+      "default": true
+    },
+    {
+      "key": "calm",
+      "label": "低刺激模式",
+      "default": false
+    }
+  ],
+  "metrics": [
+    {
+      "key": "hits",
+      "label": "捉鱼",
+      "unit": "条"
+    },
+    {
+      "key": "combo",
+      "label": "最高",
+      "unit": "连击",
+      "aggregate": "max"
+    },
+    {
+      "key": "missions",
+      "label": "任务",
+      "unit": "次"
+    }
+  ],
+  "slotLabels": {
+    "progress": "进度",
+    "best": "历史最高",
+    "missionbest": "任务最高",
+    "timedbest": "计时最高",
+    "dex": "海洋图鉴"
   }
 }

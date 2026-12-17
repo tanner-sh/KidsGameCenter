@@ -1,0 +1,75 @@
+.orchard {
+  height: 100%;
+  position: relative;
+  background:
+    url(/park.svg) bottom center/100% auto no-repeat,
+    linear-gradient(#86e3ed, #edffff 75%, #c3f195);
+  overflow: hidden;
+}
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.stain {
+  pointer-events: none;
+}
+.fruit {
+  filter: drop-shadow(0 8px 6px #144b382b);
+}
+.effect {
+  cursor: crosshair;
+}
+
+.orchard.dusk {
+  background:
+    url(/park.svg) bottom center/100% auto no-repeat,
+    linear-gradient(#7a75c4, #ffb599 74%, #ffdf95);
+}
+.calm :deep(*) {
+  animation: none !important;
+  transition: none !important;
+}
+.recipe-list,
+.hand-wait {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  z-index: 3;
+}
+.recipe-list {
+  left: 0;
+  right: 0;
+  bottom: 2%;
+  pointer-events: none;
+}
+.recipe-list button,
+.hand-wait button {
+  min-height: 48px;
+  padding: 6px 12px;
+  background: #fff7df;
+  border-radius: 20px;
+  pointer-events: auto;
+  font-size: clamp(13px, 2vmin, 18px);
+}
+.recipe-list button[aria-pressed='true'] {
+  background: #186847;
+  color: white;
+}
+.hand-wait {
+  inset: 0;
+  flex-direction: column;
+  background: #134f4dda;
+  color: white;
+}
+.hand-wait button {
+  color: #134f4d;
+}
+@media (max-width: 540px) {
+  .recipe-list button {
+    padding: 3px 6px;
+  }
+}

@@ -1,0 +1,54 @@
+.setup-screen,
+.result-screen {
+  position: absolute;
+  inset: 0;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.setup-card,
+.result-card {
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: clamp(18px, 3.2vmin, 28px);
+  border-radius: 28px;
+  background: rgba(11, 16, 44, 0.92);
+  border: 2px solid rgba(56, 245, 255, 0.48);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.55),
+    0 0 28px rgba(56, 245, 255, 0.16);
+}
+
+.launch-btn {
+  flex: 1;
+  min-height: 54px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 24px;
+  border-radius: 18px;
+  border: none;
+  background: linear-gradient(135deg, #22f2ff 0%, #8c52ff 52%, #ff46eb 100%);
+  color: #ffffff;
+  font-size: 1.1rem;
+  font-weight: 1000;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(140, 82, 255, 0.42);
+}
+
+.setup-screen,
+.result-screen {
+  align-items: safe center;
+  touch-action: pan-y;
+}
+.setup-card,
+.result-card {
+  margin-block: auto;
+  min-width: 0;
+  max-width: 100%;
+  gap: 10px;
+}

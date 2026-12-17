@@ -3,6 +3,8 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useGame } from '../../sdk'
 import { CANNON_TIERS, FishEngine, type FishMode } from './engine'
 import { renderOcean } from './renderer'
+import Panels from './Panels.vue'
+import { modeMeta } from './modes'
 import { SPECIES } from './species'
 import * as sfx from './sfx'
 
@@ -34,16 +36,6 @@ const missionProgress = ref(0)
 const missionTarget = ref(1)
 const bannerText = ref('')
 const dexMap = ref<Record<string, number>>({})
-
-const modeMeta: Record<FishMode, { label: string; desc: string; icon: string }> = {
-  free: { label: '自由漫游', desc: '不限时轻松捉鱼，收集海洋图鉴', icon: '🐠' },
-  mission: { label: '海洋探索', desc: '90秒趣味任务，认识更多海洋朋友', icon: '🧭' },
-  timed: { label: '限时大丰收', desc: '60秒连击挑战，迎接鱼群大潮', icon: '⚡' },
-}
-
-const availableModes = computed<FishMode[]>(() =>
-  game.competition ? ['free', 'mission', 'timed'] : ['free', 'mission'],
-)
 
 const discoveredCount = computed(() => SPECIES.filter((s) => (dexMap.value[s.id] || 0) > 0).length)
 
@@ -142,6 +134,15 @@ function startSession(nextMode: FishMode = mode.value, initialDex?: Record<strin
   syncHud()
 }
 
+function recordRound() {
+  if (!engine) return
+  const s = engine.state
+  game.round.finish(modeMeta[s.mode].label, {
+    hits: s.caught,
+    combo: s.maxCombo,
+    missions: s.missionsDone,
+  })
+}
 function finishRound() {
   if (!engine) return
   const s = engine.state
@@ -149,11 +150,7 @@ function finishRound() {
   const prevBest = Number(game.storage.read<number>(slot) || 0)
   isNewRecord.value = s.score > prevBest && s.score > 0
   saveProgress()
-  game.round.finish(modeMeta[s.mode].label, {
-    hits: s.caught,
-    combo: s.maxCombo,
-    missions: s.missionsDone,
-  })
+  recordRound()
   showResult.value = true
   sfx.finishSfx(isNewRecord.value)
 }
@@ -162,11 +159,7 @@ function switchMode(nextMode: FishMode) {
   sfx.tapSfx()
   if (engine && engine.state.caught > 0 && !engine.state.finished) {
     saveProgress()
-    game.round.finish(modeMeta[engine.state.mode].label, {
-      hits: engine.state.caught,
-      combo: engine.state.maxCombo,
-      missions: engine.state.missionsDone,
-    })
+    recordRound()
   }
   startSession(nextMode)
 }
@@ -252,7 +245,7 @@ onMounted(() => {
   game.own(() => ro.disconnect())
 
   game.input.bind(canvas, onPointer)
-  window.addEventListener('keydown', onKeyDown, { signal: game.signal })
+  game.input.keyboard(onKeyDown)
 
   startSession('free')
   game.defer(
@@ -266,11 +259,7 @@ onMounted(() => {
   game.beforeClose(() => {
     saveProgress()
     if (engine && engine.state.caught > 0 && !engine.state.finished) {
-      game.round.finish(modeMeta[engine.state.mode].label, {
-        hits: engine.state.caught,
-        combo: engine.state.maxCombo,
-        missions: engine.state.missionsDone,
-      })
+      recordRound()
     }
     sfx.stopSfx()
   })
@@ -372,405 +361,22 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- Mode Switch Modal -->
-    <div v-if="showMenu" class="overlay" @click.self="showMenu = false">
-      <div class="modal">
-        <h3>选择海洋玩法</h3>
-        <div class="mode-list">
-          <button
-            v-for="m in availableModes"
-            :key="m"
-            class="mode-card"
-            :class="{ active: mode === m }"
-            @click="switchMode(m)"
-          >
-            <span class="mode-icon">{{ modeMeta[m].icon }}</span>
-            <div>
-              <strong>{{ modeMeta[m].label }}</strong>
-              <p>{{ modeMeta[m].desc }}</p>
-            </div>
-          </button>
-        </div>
-        <button class="close-btn" @click="showMenu = false">继续玩</button>
-      </div>
-    </div>
-
-    <!-- Ocean Encyclopedia Modal -->
-    <div v-if="showDex" class="overlay" @click.self="showDex = false">
-      <div class="modal dex-modal">
-        <h3>📖 海洋图鉴（已认识 {{ discoveredCount }}/{{ SPECIES.length }}）</h3>
-        <div class="dex-grid">
-          <div
-            v-for="sp in SPECIES"
-            :key="sp.id"
-            class="dex-item"
-            :class="{ found: (dexMap[sp.id] || 0) > 0 }"
-          >
-            <div class="dex-head">
-              <span class="dex-emoji">{{ (dexMap[sp.id] || 0) > 0 ? sp.emoji : '❓' }}</span>
-              <div>
-                <strong>{{ (dexMap[sp.id] || 0) > 0 ? sp.name : '神秘小鱼' }}</strong>
-                <small v-if="(dexMap[sp.id] || 0) > 0">已捉 {{ dexMap[sp.id] }} 次 · {{ sp.points }}⭐</small>
-                <small v-else>快去海底发现它吧</small>
-              </div>
-            </div>
-            <p v-if="(dexMap[sp.id] || 0) > 0" class="dex-fact">{{ sp.fact }}</p>
-          </div>
-        </div>
-        <button class="close-btn" @click="showDex = false">返回海洋</button>
-      </div>
-    </div>
-
-    <!-- Round Result Modal -->
-    <div v-if="showResult" class="overlay">
-      <div class="modal result-modal">
-        <div class="result-emoji">{{ isNewRecord ? '🏆' : '🎉' }}</div>
-        <h3>{{ isNewRecord ? '打破新纪录啦！' : '大丰收啦！' }}</h3>
-        <div class="result-stats">
-          <div>
-            <span>获得星星</span>
-            <strong>⭐ {{ score }}</strong>
-          </div>
-          <div>
-            <span>捉到小鱼</span>
-            <strong>🐟 {{ caught }}</strong>
-          </div>
-          <div>
-            <span>最高连击</span>
-            <strong>🔥 {{ maxCombo }}</strong>
-          </div>
-          <div v-if="missionsDone > 0">
-            <span>完成任务</span>
-            <strong>🧭 {{ missionsDone }}</strong>
-          </div>
-        </div>
-        <div class="result-actions">
-          <button class="primary-btn" @click="startSession(mode)">再来一局</button>
-          <button class="close-btn" @click="showResult = false; showMenu = true">换个模式</button>
-        </div>
-      </div>
-    </div>
+    <Panels
+      v-model:showMenu="showMenu"
+      v-model:showDex="showDex"
+      v-model:showResult="showResult"
+      :mode="mode"
+      :discoveredCount="discoveredCount"
+      :dexMap="dexMap"
+      :score="score"
+      :isNewRecord="isNewRecord"
+      :maxCombo="maxCombo"
+      :missionsDone="missionsDone"
+      :caught="caught"
+      @switch="switchMode"
+      @restart="startSession(mode)"
+    />
   </div>
 </template>
 
-<style scoped>
-.fish-root {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  user-select: none;
-  background: #063b69;
-  color: #f8fafc;
-}
-.ocean-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  cursor: crosshair;
-}
-.hud-top {
-  position: absolute;
-  top: 10px;
-  left: 12px;
-  right: 12px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-}
-.pill,
-.hud-btn {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 13px;
-  border-radius: 999px;
-  background: rgba(7, 41, 74, 0.72);
-  border: 2px solid rgba(125, 211, 252, 0.45);
-  backdrop-filter: blur(6px);
-  color: #f8fafc;
-  font-weight: 800;
-  font-size: 14px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
-}
-.score-pill strong {
-  color: #fde047;
-  font-size: 18px;
-}
-.score-pill small {
-  opacity: 0.78;
-  font-size: 12px;
-}
-.timer-pill {
-  background: rgba(14, 116, 144, 0.85);
-}
-.timer-pill.urgent {
-  background: rgba(225, 29, 72, 0.88);
-  border-color: #fda4af;
-}
-.mission-pill strong {
-  color: #7dd3fc;
-}
-.combo-pill {
-  background: linear-gradient(135deg, #f97316, #ef4444);
-  border-color: #fde047;
-}
-.hud-actions {
-  margin-left: auto;
-  display: flex;
-  gap: 8px;
-}
-.hud-btn {
-  cursor: pointer;
-  background: rgba(12, 74, 110, 0.85);
-}
-.hud-btn:active {
-  transform: scale(0.96);
-}
-.ocean-banner {
-  position: absolute;
-  top: 72px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 8px 20px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, rgba(250, 204, 21, 0.95), rgba(249, 115, 22, 0.95));
-  color: #1e293b;
-  font-weight: 900;
-  font-size: 16px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
-  pointer-events: none;
-}
-.cannon-bar {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 10px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  pointer-events: none;
-}
-.tier-box {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 22px;
-  background: rgba(7, 41, 74, 0.78);
-  border: 2px solid rgba(125, 211, 252, 0.5);
-}
-.tier-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 0;
-  background: #38bdf8;
-  color: #082f49;
-  font-size: 20px;
-  font-weight: 900;
-  cursor: pointer;
-}
-.tier-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.tier-label {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 56px;
-  line-height: 1.15;
-}
-.tier-label strong {
-  font-size: 13px;
-}
-.tier-label small {
-  font-size: 11px;
-  color: #7dd3fc;
-}
-.rainbow-btn {
-  pointer-events: auto;
-  position: relative;
-  overflow: hidden;
-  min-width: 170px;
-  height: 46px;
-  padding: 0 16px;
-  border-radius: 23px;
-  border: 2px solid rgba(255, 255, 255, 0.6);
-  background: rgba(7, 41, 74, 0.8);
-  color: #ffffff;
-  font-weight: 900;
-  font-size: 14px;
-  cursor: pointer;
-}
-.rainbow-btn:disabled {
-  cursor: default;
-}
-.rainbow-btn.ready {
-  border-color: #fde047;
-  box-shadow: 0 0 18px rgba(253, 224, 71, 0.75);
-}
-.rainbow-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: linear-gradient(90deg, #38bdf8, #a855f7, #f43f5e, #facc15);
-  transition: width 0.2s ease;
-}
-.rainbow-text {
-  position: relative;
-  z-index: 1;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
-}
-.overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: rgba(3, 20, 42, 0.72);
-  backdrop-filter: blur(6px);
-}
-.modal {
-  width: min(460px, 100%);
-  max-height: 84vh;
-  overflow-y: auto;
-  padding: 22px;
-  border-radius: 26px;
-  background: linear-gradient(160deg, #0c4a6e, #082f49);
-  border: 3px solid rgba(125, 211, 252, 0.65);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.45);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.modal h3 {
-  margin: 0;
-  text-align: center;
-  font-size: 22px;
-  color: #fde047;
-}
-.mode-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.mode-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 18px;
-  border: 2px solid rgba(125, 211, 252, 0.35);
-  background: rgba(255, 255, 255, 0.08);
-  color: #f8fafc;
-  text-align: left;
-  cursor: pointer;
-}
-.mode-card.active {
-  border-color: #fde047;
-  background: rgba(56, 189, 248, 0.22);
-}
-.mode-icon {
-  font-size: 28px;
-}
-.mode-card p {
-  margin: 2px 0 0;
-  font-size: 13px;
-  opacity: 0.85;
-}
-.dex-modal {
-  width: min(640px, 100%);
-}
-.dex-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
-}
-.dex-item {
-  padding: 10px 12px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(125, 211, 252, 0.25);
-  opacity: 0.68;
-}
-.dex-item.found {
-  opacity: 1;
-  background: rgba(14, 165, 233, 0.18);
-  border-color: rgba(125, 211, 252, 0.65);
-}
-.dex-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.dex-emoji {
-  font-size: 28px;
-}
-.dex-head small {
-  display: block;
-  font-size: 12px;
-  color: #bae6fd;
-}
-.dex-fact {
-  margin: 6px 0 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: #e0f2fe;
-}
-.result-modal {
-  text-align: center;
-}
-.result-emoji {
-  font-size: 52px;
-}
-.result-stats {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
-}
-.result-stats > div {
-  padding: 10px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.1);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.result-stats span {
-  font-size: 12px;
-  opacity: 0.8;
-}
-.result-stats strong {
-  font-size: 20px;
-  color: #fde047;
-}
-.result-actions {
-  display: flex;
-  gap: 10px;
-}
-.primary-btn,
-.close-btn {
-  flex: 1;
-  padding: 12px 16px;
-  border-radius: 16px;
-  border: 0;
-  font-weight: 900;
-  font-size: 16px;
-  cursor: pointer;
-}
-.primary-btn {
-  background: linear-gradient(135deg, #facc15, #f97316);
-  color: #1e293b;
-}
-.close-btn {
-  background: rgba(255, 255, 255, 0.16);
-  color: #f8fafc;
-}
-</style>
+<style scoped src="./game.css"></style>

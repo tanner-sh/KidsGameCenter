@@ -1,10 +1,59 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { scene } from './games/fruit/scene'
 import { splash } from './sdk/audio'
 const props = defineProps<{ active: boolean }>()
-const canvas = ref<HTMLCanvasElement>(),
-  overlay = ref<HTMLCanvasElement>()
+const canvas = ref<HTMLCanvasElement>()
+// Lobby artwork stays independent of the game renderers and WebGL.
+const palette = ['#38b96e', '#ff8546', '#ffd54b', '#e45061', '#9c72d9', '#7acf45']
+function draw(
+  ctx: CanvasRenderingContext2D,
+  item: { x: number; y: number; r: number; type: number; angle: number; side: number },
+) {
+  const { x, y, r, type, angle, side } = item
+  if (r <= 0) return
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(angle)
+  ctx.scale(r, r)
+  if (side) {
+    ctx.beginPath()
+    ctx.rect(side < 0 ? -1.1 : 0, -1.1, 1.1, 2.2)
+    ctx.clip()
+  }
+  const shade = ctx.createRadialGradient(-0.34, -0.42, 0.04, 0, 0, 1)
+  shade.addColorStop(0, '#fffbd9')
+  shade.addColorStop(0.45, palette[type])
+  shade.addColorStop(1, palette[type])
+  ctx.fillStyle = shade
+  ctx.beginPath()
+  ctx.arc(0, 0, 1, 0, 2 * Math.PI)
+  ctx.fill()
+  ctx.lineWidth = 0.055
+  ctx.strokeStyle = '#ffffffa6'
+  ctx.stroke()
+  if (type === 0) {
+    ctx.strokeStyle = '#0c84597a'
+    ctx.lineWidth = 0.11
+    for (const i of [-1, 0, 1]) {
+      ctx.beginPath()
+      ctx.moveTo(0, -0.96)
+      ctx.bezierCurveTo(i, -0.45, i, 0.45, 0, 0.96)
+      ctx.stroke()
+    }
+  }
+  if (side) {
+    ctx.fillStyle = type === 0 ? '#ff6260' : '#fff5c1'
+    ctx.beginPath()
+    ctx.ellipse(0, 0, 0.3, 0.87, 0, 0, 2 * Math.PI)
+    ctx.fill()
+  } else {
+    ctx.fillStyle = '#31945c'
+    ctx.beginPath()
+    ctx.ellipse(0.25, -1, 0.36, 0.16, -0.55, 0, 2 * Math.PI)
+    ctx.fill()
+  }
+  ctx.restore()
+}
 const fruits = [
   [0.135, 0.34, 0, 0.107],
   [0.84, 0.28, 4, 0.077],
@@ -16,8 +65,9 @@ const fruits = [
 let cleanup = () => {}
 onMounted(() => {
   const el = canvas.value!,
-    view = scene(el),
-    fx = overlay.value!.getContext('2d')!
+    fx = el.getContext('2d')
+  if (!fx) return
+  const ctx = fx
   let frame = 0,
     last = 0
   const hits = fruits.map(() => -100)
@@ -29,11 +79,11 @@ onMounted(() => {
       w = el.clientWidth,
       h = el.clientHeight,
       s = Math.min(w, h)
-    if (fx.canvas.width !== w || fx.canvas.height !== h) {
-      fx.canvas.width = w
-      fx.canvas.height = h
+    if (ctx.canvas.width !== w || ctx.canvas.height !== h) {
+      ctx.canvas.width = w
+      ctx.canvas.height = h
     }
-    fx.clearRect(0, 0, w, h)
+    ctx.clearRect(0, 0, w, h)
     const portrait = w < h
     const items = fruits.flatMap(([u, v, type, k], i) => {
       const x = w * u,
@@ -63,19 +113,19 @@ onMounted(() => {
           splash(o.type, 1)
         }
     }
-    view.draw(items, w, h, Math.min(devicePixelRatio, 1.5), fx)
+    for (const item of items) draw(ctx, item)
   }
   frame = requestAnimationFrame(animate)
   cleanup = () => {
     cancelAnimationFrame(frame)
-    view.dispose()
+    el.onpointerdown = null
   }
 })
 onUnmounted(() => cleanup())
 </script>
 <template>
   <div class="scenery"><i /><b /></div>
-  <canvas ref="canvas" /><canvas ref="overlay" style="pointer-events: none" />
+  <canvas ref="canvas" aria-hidden="true" />
 </template>
 <style scoped>
 canvas {

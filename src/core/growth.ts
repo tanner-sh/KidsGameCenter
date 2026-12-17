@@ -3,25 +3,17 @@ import { dateKey } from '../client'
 import { mode, profile, message, unique } from './profile'
 import type { GameClock } from '../runtime/GameClock'
 
-type Metrics = Partial<
-  Record<
-    | 'combo'
-    | 'cuts'
-    | 'recipes'
-    | 'goals'
-    | 'helps'
-    | 'wins'
-    | 'missions'
-    | 'rolls'
-    | 'hits'
-    | 'pins'
-    | 'strikes'
-    | 'spares',
-    number
-  >
->
-type RecordRow = Metrics & { id: string; game: string; mode: string; date: string; seconds: number }
-type Totals = Metrics & { game: string; games: number }
+import type { Game } from './registry'
+import { addMetrics, validateMetrics } from '../../shared/statistics.mjs'
+type RecordRow = {
+  id: string
+  game: string
+  mode: string
+  date: string
+  seconds: number
+  [key: string]: string | number
+}
+type Totals = { game: string; games: number; [key: string]: string | number }
 type History = { pending: RecordRow[]; totals: Totals[] }
 const revision = ref(0)
 function read(): History {
@@ -51,7 +43,8 @@ export function receiveGrowth(data: { growth?: Totals[]; receivedRounds?: string
   h.pending = h.pending.filter((r) => !data.receivedRounds?.includes(r.id))
   write(h)
 }
-export function roundTracker(game: string, clock: GameClock, signal: AbortSignal) {
+export function roundTracker(manifest: Game, clock: GameClock, signal: AbortSignal) {
+  const { id: game, metrics } = manifest
   const child = profile.id
   const totals = computed(() => {
     const h = read()
@@ -59,9 +52,7 @@ export function roundTracker(game: string, clock: GameClock, signal: AbortSignal
     for (const r of h.pending)
       if (r.game === game) {
         row.games = (row.games || 0) + 1
-        for (const [key, n] of Object.entries(r))
-          if (typeof n === 'number')
-            row[key] = key === 'combo' ? Math.max(row[key] || 0, n) : (row[key] || 0) + n
+        addMetrics(row, r, metrics)
       }
     return row
   })
@@ -75,7 +66,7 @@ export function roundTracker(game: string, clock: GameClock, signal: AbortSignal
     get id() {
       return id
     },
-    count(key: keyof Metrics | 'games') {
+    count(key: string) {
       return totals.value[key] || 0
     },
     start(saved?: { seconds?: number; id?: string }) {
@@ -98,8 +89,10 @@ export function roundTracker(game: string, clock: GameClock, signal: AbortSignal
       stop = undefined
       id = ''
     },
-    finish(label: string, stats: Metrics) {
+    finish(label: string, stats: Record<string, number> = {}) {
       if (!id || signal.aborted || child !== profile.id) return
+      if (!label.trim() || label.length > 32) throw Error('对局名称须为 1–32 字符')
+      validateMetrics(metrics, stats)
       stop?.()
       const h = read()
       if (!h.pending.some((r) => r.id === id)) {
@@ -115,9 +108,7 @@ export function roundTracker(game: string, clock: GameClock, signal: AbortSignal
           const row = h.totals.find((r) => r.game === game) ?? { game, games: 0 }
           if (!row.games) h.totals.push(row)
           row.games++
-          for (const k of Object.keys(stats) as (keyof Metrics)[])
-            row[k] =
-              k === 'combo' ? Math.max(row[k] || 0, stats[k] || 0) : (row[k] || 0) + (stats[k] || 0)
+          addMetrics(row, stats, metrics)
         } else h.pending.push(record)
         write(h)
       }

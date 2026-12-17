@@ -1,0 +1,344 @@
+.ludo-root {
+  width: 100%;
+  height: 100%;
+  color: #f4f7ff;
+  background: radial-gradient(circle at 20% 15%, #1d2b66 0%, #0b1026 60%, #070a1a 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  box-sizing: border-box;
+  overflow: auto;
+}
+.play-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+.board-wrap {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+.deck {
+  width: min(312px, 35vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 15px;
+  border-radius: 26px;
+  background: rgba(18, 27, 64, 0.86);
+  border: 2px solid rgba(130, 165, 255, 0.25);
+}
+.turn-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+  border-left: 6px solid var(--accent, #ffd147);
+}
+.turn-card :deep(svg) {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+.turn-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.turn-text strong {
+  font-size: 1.02rem;
+}
+.turn-text span {
+  font-size: 0.86rem;
+  color: #d6e2ff;
+}
+.code-tag {
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(255, 209, 71, 0.2);
+  color: #ffd147;
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+.dice-zone {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.dice-meta {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.dice-hint {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #ffe066;
+}
+.boost-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #b7c6f0;
+  font-size: 0.88rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: not-allowed;
+}
+.boost-btn.ready {
+  border-color: #ffe066;
+  background: linear-gradient(135deg, #7c5cff, #45c7ff);
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(124, 92, 255, 0.45);
+  animation: pulseBtn 1.2s ease-in-out infinite;
+}
+.boost-btn.active {
+  border-color: #56e39f;
+  background: rgba(86, 227, 159, 0.22);
+  color: #d8ffec;
+}
+@keyframes pulseBtn {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.03);
+  }
+}
+.roster {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.roster-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 2px solid transparent;
+  font-size: 0.88rem;
+}
+.roster-item.active {
+  border-color: var(--c);
+  background: rgba(255, 255, 255, 0.12);
+}
+.dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--c);
+  flex-shrink: 0;
+}
+.rname {
+  flex: 1;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rstars {
+  font-weight: 800;
+  color: #9ce5ff;
+}
+.rgoal {
+  font-weight: 800;
+  color: #ffd147;
+}
+.mini-back {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  background: transparent;
+  color: #c8d6ff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .play-shell {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .deck {
+    width: min(560px, 100%);
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .turn-card {
+    flex: 1 1 200px;
+  }
+  .dice-zone {
+    flex-direction: row;
+    width: auto;
+    flex: 1 1 240px;
+    gap: 12px;
+  }
+  .roster {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .roster-item {
+    flex: 1 1 125px;
+  }
+  .mini-back {
+    width: auto;
+    padding: 0 14px;
+  }
+}
+
+.win-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 8, 22, 0.78);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 10;
+}
+.win-card {
+  width: min(440px, 100%);
+  padding: 24px;
+  border-radius: 28px;
+  background: linear-gradient(160deg, #1f2f70, #121a42);
+  border: 3px solid #ffd147;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.win-stars {
+  font-size: 2rem;
+}
+.win-card h2 {
+  margin: 0;
+  color: #ffe066;
+}
+.rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.rank-row :deep(svg) {
+  width: 40px;
+  height: 40px;
+}
+.medal {
+  font-size: 1.5rem;
+}
+.win-actions {
+  display: flex;
+  gap: 10px;
+}
+.win-actions .launch-btn {
+  flex: 1;
+}
+
+.ludo-root {
+  align-items: safe center;
+}
+.ludo-root,
+.deck,
+.deck *,
+.win-veil,
+.win-veil * {
+  touch-action: pan-y;
+}
+.team {
+  font-size: 14px;
+  text-align: center;
+  color: #ffe683;
+}
+.team .seg {
+  margin-top: 4px;
+}
+.deck {
+  max-height: 100%;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.deck > * {
+  flex-shrink: 0;
+}
+.win-veil {
+  overflow: auto;
+  align-items: safe center;
+}
+.calm :deep(*) {
+  animation: none !important;
+  transition: none !important;
+}
+@media (max-aspect-ratio: 1/1) {
+  .deck {
+    max-height: 49%;
+    padding: 8px;
+    gap: 6px;
+  }
+  .board-wrap {
+    width: 100%;
+  }
+  .deck .dice-zone {
+    justify-content: center;
+  }
+  .team {
+    width: 100%;
+  }
+}
+@media (max-height: 540px) {
+  .deck {
+    gap: 5px;
+    padding: 6px;
+  }
+  .dice-zone {
+    flex-direction: row;
+    justify-content: center;
+  }
+  .turn-card {
+    padding: 5px;
+  }
+  .roster {
+    display: none;
+  }
+}

@@ -17,6 +17,9 @@ if (
 )
   throw Error('备份不可用')
 backup.exec('DELETE FROM sessions; DELETE FROM codes; DELETE FROM devices;')
+// Rooms are bound to the old devices. Snapshots predating room persistence have no such table.
+if (backup.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ludo_rooms'").get())
+  backup.exec('DELETE FROM ludo_rooms')
 backup.close()
 const rollback = target + '.prior-' + Date.now()
 if (existsSync(target)) {

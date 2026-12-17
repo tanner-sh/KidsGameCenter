@@ -40,13 +40,12 @@ export function packs(): Plugin {
       gameFiles.clear()
       for (const game of games) {
         const prefix = 'src/games/' + game.id + '/'
-        const key = prefix + (existsSync(prefix + 'index.ts') ? 'index.ts' : 'Game.vue')
+        const candidates = ['index.ts', 'Game.vue'].filter((entry) => existsSync(prefix + entry))
+        if (candidates.length !== 1) throw Error(prefix + ' 必须且只能提供一个入口 Game.vue 或 index.ts')
+        const key = prefix + candidates[0]
         const assets = dependencies(key)
-        if (game.id === 'fruit') {
-          assets.add('hands/hand.task')
-          for (const f of readdirSync(root + '/assets'))
-            if (/^(hands.worker-|vision_wasm_)/.test(f)) assets.add('assets/' + f)
-        }
+        // Vite includes imported assets, workers and WASM. Explicit entries cover public/ files.
+        for (const file of game.assets || []) assets.add(file)
         const files = Array.from(assets)
           .filter((f) => !shell.has(f))
           .map((f) => {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { dateKey } from './client'
+import { describeMetrics } from '../shared/statistics.mjs'
 import { games } from './core/registry'
 import { type Child } from './core/profile'
 const props = defineProps<{ children: Child[]; data: any }>()
@@ -12,7 +13,7 @@ function range(n: number) {
   end.value = dateKey()
 }
 const rows = computed(() => props.data.usage.filter((r: any) => !child.value || child.value === r.child))
-const total = (key: string, filter = (r: any) => true) =>
+const total = (key: string, filter = (_r: any) => true) =>
   rows.value.filter(filter).reduce((a: number, r: any) => a + r[key], 0)
 const time = (s: number) => Math.floor(Math.round(s) / 60) + ' 分 ' + (Math.round(s) % 60) + ' 秒'
 const dates = computed(() => [...new Set<string>(rows.value.map((r: any) => r.date))].sort().reverse())
@@ -32,46 +33,7 @@ const rounds = computed(() =>
         (r: any) => r.game === g.id && (!child.value || r.child === child.value),
       )
       const sum = (k: string) => rows.reduce((n: number, r: any) => n + r[k], 0)
-      const details =
-        g.id === 'fruit'
-          ? '切开 ' +
-            sum('cuts') +
-            ' 个 · 最高 ' +
-            Math.max(0, ...rows.map((r: any) => r.combo)) +
-            ' 连切 · 配方 ' +
-            sum('recipes') +
-            ' 杯'
-          : g.id === 'ludo'
-            ? '到家 ' +
-              sum('goals') +
-              ' 架 · 合作 ' +
-              rows
-                .filter((r: any) => r.mode.includes('合作'))
-                .reduce((n: number, r: any) => n + r.games, 0) +
-              ' 局 · 助力 ' +
-              sum('helps') +
-              ' 次 · 获胜 ' +
-              sum('wins') +
-              ' 局 · 探索 ' +
-              sum('missions') +
-              ' 次'
-            : g.id === 'fish'
-            ? '捉鱼 ' +
-              sum('hits') +
-              ' 条 · 最高 ' +
-              Math.max(0, ...rows.map((r: any) => r.combo)) +
-              ' 连击 · 任务 ' +
-              sum('missions') +
-              ' 次'
-            : '击中率 ' +
-              Math.round((sum('hits') * 100) / (sum('rolls') || 1)) +
-              '% · 倒瓶 ' +
-              sum('pins') +
-              ' 个 · 全中 ' +
-              sum('strikes') +
-              ' 次 · 补中 ' +
-              sum('spares') +
-              ' 次'
+      const details = describeMetrics(g.metrics, rows)
       const modes = [...new Set<string>(rows.map((r: any) => r.mode))].map((mode) => ({
         mode,
         count: rows.filter((r: any) => r.mode === mode).reduce((n: number, r: any) => n + r.games, 0),

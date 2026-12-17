@@ -34,5 +34,87 @@
   "performance": {
     "targetFPS": 60,
     "fallbackFPS": 30
+  },
+  "lobby": {
+    "icon": "🎳",
+    "theme": "neon",
+    "action": "进入霓虹球道",
+    "tags": ["🌱 萌芽6瓶护栏", "⚡ 标准10瓶挑战"]
+  },
+  "settings": [
+    {
+      "key": "assist",
+      "label": "辅助瞄准和补中提示",
+      "default": true
+    },
+    {
+      "key": "competition",
+      "label": "允许亲子对战",
+      "default": true
+    },
+    {
+      "key": "calm",
+      "label": "低刺激模式",
+      "default": false
+    },
+    {
+      "key": "fast",
+      "label": "加快回合动画",
+      "default": false
+    },
+    {
+      "key": "cameraMotion",
+      "label": "跟随镜头",
+      "default": true
+    },
+    {
+      "key": "slowmo",
+      "label": "全中慢动作",
+      "default": true
+    }
+  ],
+  "metrics": [
+    {
+      "key": "hits",
+      "label": "击中率",
+      "unit": "%",
+      "ratioOf": "rolls"
+    },
+    {
+      "key": "rolls"
+    },
+    {
+      "key": "pins",
+      "label": "倒瓶",
+      "unit": "个"
+    },
+    {
+      "key": "strikes",
+      "label": "全中",
+      "unit": "次"
+    },
+    {
+      "key": "spares",
+      "label": "补中",
+      "unit": "次"
+    },
+    {
+      "key": "missions"
+    }
+  ],
+  "slotLabels": {
+    "progress": "进度",
+    "best": "历史最高",
+    "strikesbest": "全中纪录",
+    "trainingrun": "三球训练进度",
+    "targetrun": "目标进度",
+    "patternrun": "阵型进度",
+    "sparerun": "补中进度",
+    "family": "亲子进度",
+    "familybest": "亲子最高",
+    "trainingbest": "三球训练最高",
+    "targetbest": "目标最高",
+    "patternbest": "阵型最高",
+    "sparebest": "补中最高"
   }
 }

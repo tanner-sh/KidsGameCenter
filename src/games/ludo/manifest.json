@@ -29,5 +29,68 @@
   "performance": {
     "targetFPS": 60,
     "fallbackFPS": 30
+  },
+  "lobby": {
+    "icon": "🚀",
+    "theme": "space",
+    "action": "进入太空站",
+    "tags": ["⭐ 3–5岁友好", "🛸 1–4人 · 支持联机"]
+  },
+  "settings": [
+    {
+      "key": "assist",
+      "label": "自适应提示",
+      "default": true
+    },
+    {
+      "key": "competition",
+      "label": "允许竞速比赛",
+      "default": true
+    },
+    {
+      "key": "calm",
+      "label": "低刺激模式",
+      "default": false
+    },
+    {
+      "key": "fast",
+      "label": "加快回合动画",
+      "default": false
+    }
+  ],
+  "metrics": [
+    {
+      "key": "goals",
+      "label": "到家",
+      "unit": "架"
+    },
+    {
+      "key": "missions",
+      "label": "合作",
+      "unit": "局"
+    },
+    {
+      "key": "helps",
+      "label": "助力",
+      "unit": "次"
+    },
+    {
+      "key": "wins",
+      "label": "获胜",
+      "unit": "局"
+    },
+    {
+      "key": "rolls"
+    }
+  ],
+  "slotLabels": {
+    "progress": "进度",
+    "archive": "备份",
+    "best": "历史最高",
+    "winsbest": "获胜",
+    "coopbest": "合作最高",
+    "quickbest": "快局最高",
+    "journeybest": "欢乐局最高",
+    "classicbest": "经典局最高"
   }
 }

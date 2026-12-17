@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, inject, onMounted, watch } from 'vue'
+import { ref, toRef, computed, onMounted, watch } from 'vue'
 import { useGame, type PlayProps } from '../../sdk'
-import { profile } from '../../core/profile'
 import {
   splash,
   launchSound,
@@ -27,14 +26,13 @@ import {
   newSwing,
   along,
   type Swing,
-  type Task,
 } from './missions'
 import OrderCard from './OrderCard.vue'
 import { promptVoice } from '../../sdk/audio'
-import { fruitModes, optionsKey } from './options'
 import { scene, flesh, powers } from './scene'
 import { hits, type Point } from './tracking'
-import { camera } from './camera'
+import { useHands } from './hands'
+import { useMissions } from './progress'
 import { powerEffect, cutAchievements, MAX_TIME } from './rules'
 import Hud from './Hud.vue'
 import CameraPanel from './CameraPanel.vue'
@@ -56,34 +54,29 @@ import {
 } from './physics'
 const game = useGame(),
   props = defineProps<PlayProps>()
-const { gesture, timed, home, mode } = inject(optionsKey)!
+const { home } = game
+const gesture = toRef(game.launch, 'gesture')
+const mode = ref(game.launch.mode)
+const timed = computed(() => mode.value === 'timed')
+const modeName = game.manifest.lobby.modes!.find((m) => m.id === mode.value)!.name
 const field = ref<HTMLElement>(),
   stainCanvas = ref<HTMLCanvasElement>(),
   canvas = ref<HTMLCanvasElement>(),
-  overlay = ref<HTMLCanvasElement>(),
-  cam = ref<InstanceType<typeof CameraPanel>>()
+  overlay = ref<HTMLCanvasElement>()
 const state = ref<'ready' | 'playing' | 'done'>('ready'),
   score = ref(0),
   seconds = ref(60),
   peak = ref(0),
   count = ref(0)
-const cameraStatus = ref(''),
-  notice = ref(''),
-  connected = ref(false),
+const notice = ref(''),
   waveName = ref(''),
   basket = ref(0),
   record = ref(false)
 const special = ['juice', 'training', 'duo'].includes(mode.value)
 const mixed = ref(false),
   maxSwipe = ref(0),
-  misses = ref(0),
-  handPause = ref(false)
-const trackingFrames = ref(0)
-let trackingAge = 0,
-  frameTime = 0
-const recipes = () => Math.min(menus.length, game.round.count('recipes') + 1)
-const recipe = ref(game.round.count('recipes') % recipes())
-const task = ref<Task | null>(special ? order(mode.value, props.level, recipe.value) : null)
+  misses = ref(0)
+let frameTime = 0
 const slot = computed(() =>
   special
     ? mode.value + 'best'
@@ -105,66 +98,27 @@ const best = ref(0),
 const easy = !timed.value
 const clouds = props.level === 2 && timed.value
 const scale = props.level === 1 ? 1 : 0.89
-const tutorialKey = 'fruitTutorial:' + profile.id,
-  bigKey = 'fruitBig:' + profile.id
+const tutorialKey = 'fruitTutorial:' + game.playerId,
+  bigKey = 'fruitBig:' + game.playerId
 const showHint = ref(!localStorage[tutorialKey]),
   big = ref(localStorage[bigKey] === '1')
 const calm = computed(() => game.calm)
 const help = computed(
   () => game.assist && !timed.value && misses.value >= 2 && (!special || props.level === 1),
 )
-const backdrop = ref(localStorage['orchard:' + profile.id] || 'day')
-const savedRound = ref<{ id: string; seconds: number }>()
-const missionSlot = mode.value + 'run'
-function saveTask() {
-  if (!task.value || !game.round.id || state.value === 'done') return
-  void game.storage.save(missionSlot, {
-    task: task.value,
-    id: game.round.id,
-    seconds: game.round.seconds,
-    score: score.value,
-    count: count.value,
-    peak: peak.value,
-    maxSwipe: maxSwipe.value,
-    mixed: mixed.value,
-    gesture: gesture.value,
-  })
-}
-if (special)
-  game.defer(
-    game.storage
-      .load<any>(missionSlot)
-      .then((saved) => {
-        const t = saved?.task
-        if (
-          !t ||
-          t.mode !== mode.value ||
-          !menus[t.recipe] ||
-          !Array.isArray(t.done) ||
-          !t.done.every((x: unknown) => typeof x === 'boolean') ||
-          complete(t)
-        )
-          return
-        if (
-          ![saved.count, saved.score, saved.maxSwipe, saved.peak].every(
-            (x) => Number.isSafeInteger(x) && x >= 0 && x <= 10000000,
-          )
-        )
-          return
-        const expected = order(mode.value, props.level, t.recipe)
-        if (expected.targets.length !== t.done.length) return
-        task.value = { ...expected, done: t.done }
-        recipe.value = t.recipe
-        savedRound.value = { id: saved.id, seconds: saved.seconds }
-        score.value = saved.score
-        count.value = saved.count
-        peak.value = saved.peak
-        maxSwipe.value = saved.maxSwipe
-        mixed.value = saved.mixed || saved.gesture !== gesture.value
-        ready()
-      })
-      .catch(() => {}),
-  )
+const backdrop = ref(localStorage['orchard:' + game.playerId] || 'day')
+const { recipe, recipes, task, missionSlot, savedRound, saveTask } = useMissions(game, {
+  state,
+  mode,
+  gesture,
+  score,
+  count,
+  peak,
+  maxSwipe,
+  mixed,
+  special,
+  ready,
+})
 const swings = new Map<string, Swing>()
 let w = 900,
   r = 55,
@@ -178,14 +132,12 @@ let w = 900,
   rain = 0,
   hitstop = 0,
   shake = 0,
-  seen = 0,
   lostHint = false,
   dirty = false,
   lastSave = 0
 let total = game.storage.read<number>('totalbest') || 0,
   melons = game.storage.read<number>('melonbest') || 0
 let lastHand = '',
-  stopCamera: (() => void) | undefined,
   relayout = () => {}
 let bodies: Body[] = []
 const streak = createCombo()
@@ -201,7 +153,7 @@ const buzz = (ms: number) => {
   if (!calm.value && navigator.vibrate) navigator.vibrate(ms)
 }
 const colors = STROKE_COLORS
-const trailKey = 'fruitTrail:' + profile.id + ':' + props.level
+const trailKey = 'fruitTrail:' + game.playerId + ':' + props.level
 const skin = ref(localStorage[trailKey] || '双彩')
 function choose(name: string) {
   skin.value = localStorage[trailKey] = name
@@ -244,7 +196,6 @@ function reset() {
   streak.reset()
   lastVoice = -10
   lastHand = ''
-  seen = 0
   dirty = lostHint = record.value = false
   waveName.value = ''
   strokes.clear()
@@ -254,56 +205,31 @@ function reset() {
   ready()
   connect()
 }
-function disconnect() {
-  stopCamera?.()
-  stopCamera = undefined
-  strokes.clear()
-  swings.clear()
-  trackingFrames.value = trackingAge = 0
-  connected.value = false
-}
-function touch(reason = '') {
-  disconnect()
-  if (gesture.value && state.value === 'playing') mixed.value = true
-  if (handPause.value) game.round.resume()
-  handPause.value = false
-  gesture.value = false
-  notice.value = reason
-  best.value = game.storage.read<number>(slot.value) || 0
-  if (state.value === 'playing') startMusic()
-}
-function connect() {
-  disconnect()
-  if (!gesture.value || props.paused || state.value === 'done') return
-  if (!profile.camera) return touch('家长已关闭摄像头')
-  cameraStatus.value = '正在打开摄像头…'
-  stopCamera = camera(
-    cam.value!.video!,
-    (points) => {
-      if (!connected.value && state.value === 'ready') game.audio.speak('hands')
-      connected.value = true
-      trackingFrames.value = points.length ? trackingFrames.value + 1 : 0
-      if (points.length) {
-        seen = now
-        trackingAge = 0
-      }
-      cameraStatus.value = points.length ? '已识别 ' + points.length + ' 只手' : '请张开小手'
-      for (const id of strokes.keys())
-        if (!points.some((p) => 'h' + p.id === id)) {
-          strokes.delete(id)
-          swings.delete(id)
-        }
-      points.forEach((p) =>
-        move(
-          'h' + p.id,
-          { x: p.x * w, y: p.y * 600 },
-          p.moving && trackingFrames.value >= 3 && !handPause.value,
-        ),
-      )
-    },
-    touch,
-  )
-}
+const {
+  connected,
+  cameraStatus,
+  handPause,
+  trackingFrames,
+  disconnect,
+  connect,
+  touch,
+  resumeHands,
+  holdForTracking,
+  seenAt,
+} = useHands(game, props, {
+  gesture,
+  state,
+  strokes,
+  swings,
+  move,
+  width: () => w,
+  now: () => now,
+  onTouch: (reason, wasPlaying) => {
+    if (wasPlaying) mixed.value = true
+    notice.value = reason
+    best.value = game.storage.read<number>(slot.value) || 0
+  },
+})
 watch(
   () => props.paused,
   (v) => {
@@ -321,13 +247,6 @@ watch(
     }
   },
 )
-watch(
-  () => profile.camera,
-  (v) => {
-    if (!v && gesture.value) touch('家长已关闭摄像头')
-  },
-)
-game.own(disconnect)
 game.own(stopMusic)
 // Saves are batched: cuts only mark the state dirty; it is written every few seconds and at the end.
 function flush() {
@@ -355,7 +274,7 @@ function finish() {
   if (state.value === 'done') return
   state.value = 'done'
   if (task.value) void game.storage.save(missionSlot, null)
-  game.round.finish(fruitModes[mode.value], {
+  game.round.finish(modeName, {
     combo: peak.value,
     cuts: count.value,
     recipes: Number(!!task.value && mode.value !== 'training'),
@@ -412,17 +331,7 @@ function advance(delta: number) {
   const real = frameTime ? (stamp - frameTime) / 1000 : delta
   frameTime = stamp
   if (state.value === 'done') return
-  if (gesture.value && state.value === 'playing') {
-    trackingAge += real
-    if (trackingAge > 1.5 && !handPause.value) {
-      game.round.suspend()
-      handPause.value = true
-      strokes.clear()
-      swings.clear()
-      stopMusic()
-    }
-    if (handPause.value) return
-  }
+  if (holdForTracking(real)) return
   let dt = delta
   if (hitstop > 0) {
     hitstop -= real
@@ -461,7 +370,7 @@ function advance(delta: number) {
     }
     if (now >= next && airborne() < cap()) launch()
     if (dirty && now - lastSave > 3) flush()
-    const lost = gesture.value && connected.value && now - seen > 1.5
+    const lost = gesture.value && connected.value && now - seenAt() > 1.5
     if (lost !== lostHint) {
       lostHint = lost
       notice.value = lost ? '把小手移到画面里来' : ''
@@ -604,15 +513,6 @@ function move(id: string, p: Point, moving: boolean, stamp = performance.now()) 
   }
   if (targets.length) saveTask()
 }
-function resumeHands() {
-  if (trackingFrames.value < 3) return
-  game.round.resume()
-  trackingAge = 0
-  handPause.value = false
-  swings.clear()
-  strokes.clear()
-  startMusic()
-}
 function chooseRecipe(i: number) {
   if (savedRound.value || state.value !== 'ready') return
   recipe.value = i
@@ -621,7 +521,7 @@ function chooseRecipe(i: number) {
 }
 function switchScene() {
   backdrop.value = backdrop.value === 'day' ? 'dusk' : 'day'
-  localStorage['orchard:' + profile.id] = backdrop.value
+  localStorage['orchard:' + game.playerId] = backdrop.value
 }
 onMounted(() => {
   const el = field.value!,
@@ -782,80 +682,4 @@ onMounted(() => {
     />
   </div>
 </template>
-<style scoped>
-.orchard {
-  height: 100%;
-  position: relative;
-  background:
-    url(/park.svg) bottom center/100% auto no-repeat,
-    linear-gradient(#86e3ed, #edffff 75%, #c3f195);
-  overflow: hidden;
-}
-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.stain {
-  pointer-events: none;
-}
-.fruit {
-  filter: drop-shadow(0 8px 6px #144b382b);
-}
-.effect {
-  cursor: crosshair;
-}
-
-.orchard.dusk {
-  background:
-    url(/park.svg) bottom center/100% auto no-repeat,
-    linear-gradient(#7a75c4, #ffb599 74%, #ffdf95);
-}
-.calm :deep(*) {
-  animation: none !important;
-  transition: none !important;
-}
-.recipe-list,
-.hand-wait {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  z-index: 3;
-}
-.recipe-list {
-  left: 0;
-  right: 0;
-  bottom: 2%;
-  pointer-events: none;
-}
-.recipe-list button,
-.hand-wait button {
-  min-height: 48px;
-  padding: 6px 12px;
-  background: #fff7df;
-  border-radius: 20px;
-  pointer-events: auto;
-  font-size: clamp(13px, 2vmin, 18px);
-}
-.recipe-list button[aria-pressed='true'] {
-  background: #186847;
-  color: white;
-}
-.hand-wait {
-  inset: 0;
-  flex-direction: column;
-  background: #134f4dda;
-  color: white;
-}
-.hand-wait button {
-  color: #134f4d;
-}
-@media (max-width: 540px) {
-  .recipe-list button {
-    padding: 3px 6px;
-  }
-}
-</style>
+<style scoped src="./game.css"></style>

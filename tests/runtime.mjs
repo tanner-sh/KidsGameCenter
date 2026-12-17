@@ -18,7 +18,7 @@ try {
     await manage(name, '下载').click()
     await manage(name, '清除缓存').waitFor()
   }
-  assert.deepEqual(Object.keys(packs).sort(), ['bowling', 'fruit', 'ludo'])
+  assert.deepEqual(Object.keys(packs).sort(), games.map((g) => g.id).sort())
   await download('水果风暴')
   await manage('水果风暴', '清除缓存').click()
   await manage('水果风暴', '下载').waitFor()

@@ -4,6 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "vite",
+    "check": "npm run build && npm test && npm run test:entry && npm run test:accounts && npm run test:family && npm run test:ui && npm run test:runtime && npm run test:offline && npm run test:ludo && npm run test:bowling && npm run test:fish && npm run test:optimization && npm run test:plugin && npm run test:perf",
+    "game:new": "node scripts/new-game.mjs",
+    "test:plugin": "node tests/plugin.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "start": "node server.mjs",
     "test": "node --test tests/*.test.mjs",

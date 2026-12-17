@@ -1,12 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import {
-  Hand,
-  Pointer,
   Speech,
   MessageCircleOff,
-  Leaf,
-  Trophy,
   LockKeyhole,
   Volume2,
   VolumeX,
@@ -15,16 +11,16 @@ import {
   Pause,
   Play,
   RotateCcw,
-  Rocket,
-  Sparkles,
 } from '@lucide/vue'
 import GameHost from './runtime/GameHost.vue'
 
 import Animal from './Animal.vue'
-import OrchardMenu from './OrchardMenu.vue'
+import GameCard from './GameCard.vue'
+import type { Launch } from './sdk'
+const OrchardMenu = defineAsyncComponent(() => import('./OrchardMenu.vue'))
 
 import { silence, sound, note, speak, voice, toggleVoice } from './sdk/audio'
-import { compatible, games, byId, type Game } from './core/registry'
+import { compatible, games, setting, type Game } from './core/registry'
 import { sync, save, resetRound, grantedDays } from './core/sync'
 import {
   profile as p,
@@ -43,16 +39,7 @@ import {
   message,
 } from './core/profile'
 import { request, enterParent } from './client'
-import {
-  update,
-  upgrade,
-  refreshApp,
-  ready,
-  downloaded,
-  autoDownload,
-  packLabel,
-  prefetch,
-} from './offline'
+import { update, upgrade, refreshApp, ready, downloaded, autoDownload, prefetch } from './offline'
 const rewards = ref(false)
 async function switchPlayer() {
   await sync()
@@ -75,18 +62,24 @@ import { limits, tick } from './rules'
 
 const current = ref<Game>(),
   paused = ref(false),
-  gesture = ref(false),
-  fruitMode = ref<FruitMode>('free'),
-  timed = computed(() => fruitMode.value === 'timed'),
+  launch = ref<Launch>({ mode: '', gesture: false }),
   round = ref(0)
-const fruit = games[0]
-const ludo = byId.get('ludo')
-const bowling = byId.get('bowling')
-const fish = byId.get('fish')
-const available = computed(() => allowed(fruit.id))
-const ludoAvailable = computed(() => !!ludo && allowed(ludo.id))
-const bowlingAvailable = computed(() => !!bowling && allowed(bowling.id))
-const fishAvailable = computed(() => !!fish && allowed(fish.id))
+const visibleGames = computed(() => games.filter((g) => allowed(g.id)))
+const selections = ref<Record<string, string>>({})
+const competition = (g: Game) => setting(g, p.options[g.id], 'competition')
+function selectedMode(g: Game) {
+  const modes = g.lobby.modes
+  return (
+    modes?.find((m) => m.id === selections.value[g.id] && (!m.competitive || competition(g))) ??
+    modes?.[0]
+  )
+}
+watch(
+  () => current.value && selectedMode(current.value)?.id,
+  (id) => {
+    if (current.value && (id ?? '') !== launch.value.mode) home()
+  },
+)
 // 档案在每次同步时都会刷新，只在允许下载的游戏集合变化时启动任务。
 watch(
   () =>
@@ -106,18 +99,6 @@ watch(
     })
   },
   { immediate: true },
-)
-import { provide } from 'vue'
-import { optionsKey, fruitModes, type FruitMode } from './games/fruit/options'
-provide(optionsKey, { gesture, timed, home, mode: fruitMode })
-watch(
-  () => p.options.fruit?.competition,
-  (enabled) => {
-    if (enabled === false && timed.value) {
-      if (current.value?.id === 'fruit') home()
-      fruitMode.value = 'free'
-    }
-  },
 )
 const clock = ref(Date.now()),
   today = computed(() => day(new Date(clock.value)))
@@ -165,7 +146,10 @@ function toggleSound() {
 }
 function openGame(g: Game, air = false) {
   if (!allowed(g.id) || (air && !p.camera)) return
-  gesture.value = air
+  if (offline.value && !g.offline) {
+    message.value = '请联网后打开这款游戏'
+    return
+  }
   if (locked.value) return
   if (gameLimit(g.id) <= 0) {
     message.value = '今天的游戏时间用完啦'
@@ -188,14 +172,12 @@ function openGame(g: Game, air = false) {
   counts[g.id] = (counts[g.id] || 0) + 1
   save()
   loaded.value = false
+  launch.value = { mode: selectedMode(g)?.id ?? '', gesture: air }
   current.value = g
   paused.value = false
   error.value = false
   note()
-  if (g.id === 'fruit' && !air) speak('touch')
-}
-function start(air = false) {
-  openGame(fruit, air)
+  if (g.lobby.voice && !air) speak(g.lobby.voice)
 }
 function home() {
   current.value = undefined
@@ -213,7 +195,7 @@ watch(
   () => p.id,
   () => {
     home()
-    fruitMode.value = 'free'
+    selections.value = {}
   },
 )
 watch(locked, (v) => {
@@ -300,130 +282,34 @@ onMounted(() => {
           <span v-if="offline" class="offline-tag">离线游玩</span>
         </div>
 
-        <div class="game-grid">
-          <article v-if="available" class="game-card card-fruit">
-            <div class="card-head">
-              <span class="card-emoji" aria-hidden="true">🍉</span>
-              <div>
-                <h2>水果风暴</h2>
-                <small class="pack-state" :class="{ cached: downloaded.includes(fruit.id) }">{{
-                  packLabel(fruit.id)
-                }}</small>
-                <p class="card-sub">
-                  {{
-                    {
-                      timed: '最后 10 秒，水果加倍！',
-                      free: '慢慢玩，漏掉水果也没关系',
-                      juice: '按配方收集，调一杯果汁',
-                      training: '找目标，练习一刀多果',
-                      duo: '左右分工，共做一杯果汁',
-                    }[fruitMode]
-                  }}
-                </p>
-              </div>
-            </div>
-            <div class="modes">
-              <button :aria-pressed="fruitMode === 'free'" @click="fruitMode = 'free'">
-                <Leaf />欢乐果园
-              </button>
-              <button
-                v-if="p.options.fruit?.competition !== false"
-                :aria-pressed="timed"
-                @click="fruitMode = 'timed'"
-              >
-                <Trophy />60 秒挑战
-              </button>
-            </div>
-            <div class="missions">
-              <button
-                v-for="m in ['juice', 'training', 'duo'] as const"
-                :key="m"
-                :aria-pressed="fruitMode === m"
-                @click="fruitMode = m"
-              >
-                {{ fruitModes[m] }}
-              </button>
-            </div>
-            <div class="choices">
-              <button class="tile" @click="start(false)"><Pointer />触屏切切</button>
-              <button v-if="p.camera" class="air" @click="start(true)"><Hand />隔空切切</button>
-            </div>
-          </article>
-
-          <article v-if="ludo && ludoAvailable" class="game-card card-ludo">
-            <div class="card-head">
-              <span class="card-emoji" aria-hidden="true">🚀</span>
-              <div>
-                <h2>太空飞行棋</h2>
-                <small class="pack-state" :class="{ cached: downloaded.includes(ludo.id) }">{{
-                  packLabel(ludo.id)
-                }}</small>
-                <p class="card-sub">太空奇遇 · 虫洞飞跃 · 亲子合作</p>
-              </div>
-            </div>
-            <div class="ludo-tags">
-              <span>⭐ 3–5岁友好</span>
-              <span>🛸 1–4人 · 支持联机</span>
-            </div>
-            <div class="choices">
-              <button class="tile space-launch" @click="openGame(ludo)"><Rocket />进入太空站</button>
-            </div>
-          </article>
-
-          <article v-if="bowling && bowlingAvailable" class="game-card card-bowling">
-            <div class="card-head">
-              <span class="card-emoji" aria-hidden="true">🎳</span>
-              <div>
-                <h2>星际保龄球</h2>
-                <small class="pack-state" :class="{ cached: downloaded.includes(bowling.id) }">{{
-                  packLabel(bowling.id)
-                }}</small>
-                <p class="card-sub">霓虹 3D 球道 · 能量护栏 · 一划全中</p>
-              </div>
-            </div>
-            <div class="ludo-tags">
-              <span>🌱 萌芽6瓶护栏</span>
-              <span>⚡ 标准10瓶挑战</span>
-            </div>
-            <div class="choices">
-              <button class="tile neon-launch" @click="openGame(bowling)">
-                <Sparkles />进入霓虹球道
-              </button>
-            </div>
-          </article>
-
-          <article v-if="fish && fishAvailable" class="game-card card-fish">
-            <div class="card-head">
-              <span class="card-emoji" aria-hidden="true">🐠</span>
-              <div>
-                <h2>泡泡捕鱼</h2>
-                <small class="pack-state" :class="{ cached: downloaded.includes(fish.id) }">{{
-                  packLabel(fish.id)
-                }}</small>
-                <p class="card-sub">海底珊瑚礁 · 彩虹泡泡网 · 海洋图鉴</p>
-              </div>
-            </div>
-            <div class="ludo-tags">
-              <span>🫧 三级泡泡炮台</span>
-              <span>🐳 10种海洋生物</span>
-            </div>
-            <div class="choices">
-              <button class="tile ocean-launch" @click="openGame(fish)">
-                <Sparkles />潜入海底乐园
-              </button>
-            </div>
-          </article>
+        <div class="game-grid" :class="{ paired: visibleGames.length % 2 === 0 }">
+          <GameCard
+            v-for="g in visibleGames"
+            :key="g.id"
+            :game="g"
+            :mode="selectedMode(g)"
+            :camera="p.camera"
+            :competition="competition(g)"
+            @select="selections[g.id] = $event"
+            @launch="openGame(g, $event)"
+          />
         </div>
 
-        <p v-if="!available && !ludoAvailable && !bowlingAvailable && !fishAvailable" class="empty-msg">游戏暂未开放</p>
+        <p v-if="!visibleGames.length" class="empty-msg">游戏暂未开放</p>
         <button class="notice" v-if="message" @click="message = ''">{{ message }} ×</button>
       </section>
     </main>
   </div>
-  <div v-else class="game" :style="{ background: current.bg }" @contextmenu.prevent>
+  <div
+    v-else
+    class="game"
+    :class="{ dark: current.lobby.theme !== 'garden' }"
+    :style="{ background: current.bg }"
+    @contextmenu.prevent
+  >
     <header>
       <button class="circle" aria-label="回到大厅" @click="home"><House /></button>
-      <h2>{{ current.id === 'fruit' ? fruitModes[fruitMode] : current.name }}</h2>
+      <h2>{{ selectedMode(current)?.name || current.name }}</h2>
       <button
         class="circle"
         aria-label="语音"
@@ -442,6 +328,8 @@ onMounted(() => {
     <div class="stage" :inert="!active">
       <GameHost
         :game="current"
+        :launch="launch"
+        @home="home"
         :key="current.id + '-' + round + '-' + difficulty(current.id)"
         :paused="!active"
         :level="difficulty(current.id)"
@@ -486,7 +374,7 @@ onMounted(() => {
         {{ g.name }} ·
         {{ Math.ceil(((p.usage[day()]?.[g.id] || 0) + (p.others[day()]?.[g.id] || 0)) / 60) }} 分钟
       </div>
-      <p>{{ badges.join(' · ') || '切开第一个水果就能获得徽章哦' }}</p>
+      <p>{{ badges.join(' · ') || '在游戏中完成挑战就能获得徽章哦' }}</p>
       <button
         class="secondary"
         v-for="i in shop"
@@ -522,11 +410,7 @@ button,
 .time {
   pointer-events: auto;
 }
-.player,
-.modes,
-.choices,
-.modes button,
-.choices button {
+.player {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -600,214 +484,10 @@ h1 span {
   gap: clamp(14px, 2.8vmin, 26px);
   align-items: stretch;
 }
-.game-card {
-  pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
-  padding: clamp(18px, 3vmin, 28px);
-  border-radius: 30px;
-  border: 3px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 14px 32px rgba(17, 76, 66, 0.18);
-  text-align: left;
-}
-.card-fruit {
-  background: linear-gradient(155deg, rgba(255, 252, 232, 0.94), rgba(220, 255, 236, 0.92));
-  color: #134a3a;
-}
-.card-ludo {
-  background: radial-gradient(circle at 82% 18%, #283d8f 0%, #141e4d 58%, #0b1029 100%);
-  border-color: rgba(255, 209, 71, 0.72);
-  color: #f4f7ff;
-  box-shadow: 0 16px 36px rgba(11, 16, 41, 0.36);
-}
-.card-bowling {
-  background: radial-gradient(circle at 18% 16%, #2b1566 0%, #111848 56%, #070b1f 100%);
-  border-color: rgba(56, 245, 255, 0.72);
-  color: #f4f7ff;
-  box-shadow: 0 16px 36px rgba(7, 11, 31, 0.42);
-}
-.card-fish {
-  background: radial-gradient(circle at 82% 14%, #0284c7 0%, #075985 52%, #062f54 100%);
-  border-color: rgba(125, 211, 252, 0.8);
-  color: #f0f9ff;
-  box-shadow: 0 16px 36px rgba(6, 47, 84, 0.38);
-}
-.card-head {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.card-emoji {
-  width: 60px;
-  height: 60px;
-  border-radius: 20px;
-  display: grid;
-  place-items: center;
-  font-size: 34px;
-  flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.65);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
-}
-.card-ludo .card-emoji {
-  background: rgba(255, 209, 71, 0.18);
-  border: 2px solid rgba(255, 209, 71, 0.4);
-}
-.card-bowling .card-emoji {
-  background: rgba(56, 245, 255, 0.18);
-  border: 2px solid rgba(56, 245, 255, 0.48);
-}
-.card-fish .card-emoji {
-  background: rgba(125, 211, 252, 0.22);
-  border: 2px solid rgba(125, 211, 252, 0.52);
-}
-.game-card h2 {
-  margin: 0;
-  font-size: clamp(22px, 3.2vmin, 30px);
-  font-weight: 900;
-}
-.card-ludo h2 {
-  color: #ffe066;
-}
-.card-bowling h2 {
-  color: #38f5ff;
-}
-.card-fish h2 {
-  color: #7dd3fc;
-}
-.pack-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 700;
-}
-.pack-state::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.5;
-}
-.pack-state.cached::before {
-  background: #19ba79;
-  opacity: 1;
-}
-.card-sub {
-  margin: 4px 0 0;
-  font-size: clamp(13px, 1.9vmin, 16px);
-  opacity: 0.86;
-}
-.ludo-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.ludo-tags span {
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.11);
-  color: #dbe6ff;
-  font-size: 0.88rem;
-  font-weight: 700;
-}
-.missions {
-  display: flex;
-  gap: 5px;
-  width: 100%;
-  flex-wrap: wrap;
-}
-.missions button {
-  flex: 1;
-  min-height: 48px;
-  padding: 4px;
-  background: #fff9df;
-  color: #31634e;
-  font-weight: 850;
-  font-size: 14px;
-  border: 1px solid #77ba8f;
-  border-radius: 14px;
-}
-.missions button[aria-pressed='true'] {
-  background: #127454;
-  color: #fff;
-}
-.modes {
-  padding: 5px;
-  background: #ffffffd8;
-  border-radius: 40px;
-  box-shadow: 0 4px #2460491a;
-  width: 100%;
-}
-.modes button {
-  flex: 1;
-  padding: 0.55em 0.8em;
-  gap: 0.3em;
-  border-radius: 32px;
-  color: #397863;
-  font-size: clamp(14px, 2vmin, 18px);
-}
-.modes [aria-pressed='true'] {
-  background: #127454;
-  color: white;
-}
-.choices {
-  gap: 12px;
-  width: 100%;
-}
-.choices button {
-  flex: 1;
-  color: white;
-  font-size: clamp(16px, 2.5vmin, 24px);
-  gap: 0.35em;
-  border-radius: 22px;
-  padding: 0.72em 0.9em;
-  background: linear-gradient(#ff9851, #f45021);
-  box-shadow:
-    0 5px #b43316,
-    0 10px 18px #6845172e,
-    inset 0 2px #ffffff66;
-  border: 3px solid white;
-  text-shadow: 0 2px #80241655;
-}
-.choices .air {
-  background: linear-gradient(#897cff, #573bcf);
-  box-shadow:
-    0 5px #3a2588,
-    0 10px 18px #4522682e,
-    inset 0 2px #ffffff66;
-}
-.choices .space-launch {
-  background: linear-gradient(135deg, #ffd147, #ff8f3f);
-  color: #1f1400;
-  border-color: #fff6cc;
-  text-shadow: none;
-  box-shadow:
-    0 5px #b85b00,
-    0 10px 22px rgba(255, 165, 59, 0.34),
-    inset 0 2px #ffffff88;
-}
-.choices .neon-launch {
-  background: linear-gradient(135deg, #22f2ff, #a349ff);
-  color: #070b1f;
-  border-color: #c8fcff;
-  text-shadow: none;
-  box-shadow:
-    0 5px #4e2299,
-    0 10px 22px rgba(56, 245, 255, 0.34),
-    inset 0 2px #ffffff88;
-}
-.choices .ocean-launch {
-  background: linear-gradient(135deg, #38bdf8, #06b6d4);
-  color: #05264c;
-  border-color: #e0f2fe;
-  text-shadow: none;
-  box-shadow:
-    0 5px #0369a1,
-    0 10px 22px rgba(56, 189, 248, 0.34),
-    inset 0 2px #ffffff88;
+@media (min-width: 670px) {
+  .game-grid.paired {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .empty-msg {
   color: #144e3d;
@@ -820,15 +500,6 @@ h1 span {
   .hub {
     gap: 10px;
     padding-bottom: 10px;
-  }
-  .game-card {
-    padding: 14px;
-    gap: 10px;
-  }
-  .card-emoji {
-    width: 46px;
-    height: 46px;
-    font-size: 26px;
   }
   .player svg {
     width: 32px;
@@ -846,9 +517,6 @@ h1 span {
   }
   .time svg {
     display: none;
-  }
-  .choices button {
-    padding: 0.8em 0.6em;
   }
   .player {
     padding-right: 8px;
