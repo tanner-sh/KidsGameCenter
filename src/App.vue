@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch, provide, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import {
+  computed,
+  ref,
+  watch,
+  watchEffect,
+  provide,
+  onMounted,
+  onUnmounted,
+  defineAsyncComponent,
+} from 'vue'
 import {
   Speech,
   MessageCircleOff,
@@ -40,7 +49,9 @@ import {
   message,
 } from './core/profile'
 import { request, enterParent } from './client'
-import { update, upgrade, refreshApp, ready, downloaded, autoDownload, prefetch } from './offline'
+import { ready, downloaded, autoDownload, prefetch } from './offline'
+import { buildVersion, checkNow, label, lobbyHint, scene } from './updates/client'
+import { blocked } from './updates/barrier'
 const rewards = ref(false)
 async function switchPlayer() {
   await sync()
@@ -116,6 +127,12 @@ watch(remaining, (n) => {
 watch(resetRound, () => round.value++)
 const locked = computed(() => !!status.value.reason)
 const loaded = ref(false)
+watchEffect(
+  () => {
+    scene.value = current.value ? 'game' : locked.value || rewards.value ? 'busy' : 'home'
+  },
+  { flush: 'sync' },
+)
 const active = computed(
   () => loaded.value && current.value && !paused.value && !rewards.value && !locked.value,
 )
@@ -181,8 +198,11 @@ function toggleSound() {
   note()
 }
 function openGame(g: Game, air = false) {
-  if (!allowed(g.id) || (air && !p.camera)) return
-  if (offline.value && !g.offline) {
+  if (blocked() || !allowed(g.id) || (air && !p.camera)) return
+  if (
+    offline.value &&
+    (!g.offline || (ready.value && !downloaded.value.includes(g.id) && !g.input.includes('gesture')))
+  ) {
     message.value = '请联网后打开这款游戏'
     return
   }
@@ -328,6 +348,7 @@ onMounted(() => {
         <div class="hub-title">
           <h1>森林<span>游乐园</span></h1>
           <span v-if="offline" class="offline-tag">离线游玩</span>
+          <small v-else-if="lobbyHint" role="status" class="update-hint">{{ lobbyHint }}</small>
         </div>
 
         <p
@@ -411,9 +432,7 @@ onMounted(() => {
         </template>
         <template v-else>
           <h2>休息一下</h2>
-          <button class="secondary" @click="update ? upgrade() : refreshApp()">
-            {{ update ? '安装新版本' : '检查更新 / 刷新' }}
-          </button>
+          <small v-if="lobbyHint">回到大厅后自动更新</small>
           <div class="actions">
             <button data-pad class="circle" aria-label="回到大厅" @click="home"><House /></button>
             <button data-pad data-default data-back class="primary" @click="paused = false">
@@ -456,13 +475,20 @@ onMounted(() => {
         {{ i.name }} · {{ i.cost }} ⭐ 兑换
       </button>
       <button v-if="mode === 'shared'" class="secondary" @click="switchPlayer">切换玩家</button>
-      <button v-if="update" @click="upgrade">安装新版本</button
-      ><button v-else class="secondary" @click="refreshApp">检查更新 / 刷新</button
-      ><button class="primary" @click="rewards = false">回到大厅</button>
+      <small>版本 {{ buildVersion }} · {{ label }}</small>
+      <button class="secondary" @click="checkNow()">检查更新</button>
+      <button class="primary" @click="rewards = false">回到大厅</button>
     </div>
   </div>
 </template>
 <style scoped>
+.update-hint {
+  font-size: clamp(12px, 1.6vmin, 16px);
+  color: #175344;
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: #fffde7;
+}
 .lobby {
   background: linear-gradient(#67d5fb, #dffff5 63%, #acef8a);
   overflow-x: hidden;

@@ -2,7 +2,6 @@ import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import type { Manifest, Plugin } from 'vite'
 import { catalog } from '../shared/catalog.mjs'
-export const gameFiles = new Set<string>()
 export function packs(): Plugin {
   return {
     name: 'forest-game-packs',
@@ -37,7 +36,6 @@ export function packs(): Plugin {
       }
       const shell = dependencies('index.html', true)
       const index: Record<string, unknown> = {}
-      gameFiles.clear()
       for (const game of games) {
         const prefix = 'src/games/' + game.id + '/'
         const candidates = ['index.ts', 'Game.vue'].filter((entry) => existsSync(prefix + entry))
@@ -49,7 +47,6 @@ export function packs(): Plugin {
         const files = Array.from(assets)
           .filter((f) => !shell.has(f))
           .map((f) => {
-            gameFiles.add(f)
             const data = readFileSync(root + '/' + f)
             return {
               url: '/' + f,

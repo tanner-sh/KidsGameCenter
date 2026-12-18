@@ -23,7 +23,10 @@ try {
   await click('进入游戏')
   await page.waitForSelector('.tile')
   const packs = JSON.parse(readFileSync('dist/packs.json'))
-  const files = new Set(Object.values(packs).flatMap((p) => p.files.map((f) => f.url)))
+  const { id: release } = JSON.parse(readFileSync('dist/release.json'))
+  const files = new Set(
+    Object.values(packs).flatMap((p) => p.files.map((f) => '/releases/' + release + f.url)),
+  )
   const lobby = await page.evaluate(() => ({
     ms: Math.round(performance.now()),
     urls: performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname),

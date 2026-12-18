@@ -1,4 +1,5 @@
 import { inject, shallowReactive, type InjectionKey } from 'vue'
+import { track } from '../updates/barrier'
 import { GameClock } from './GameClock'
 import { GameLoop } from './GameLoop'
 import { ResourceScope } from './ResourceScope'
@@ -58,11 +59,9 @@ export function context(game: Game, difficulty: number, launch: Launch, home: ()
     if (signal.aborted) return
     if (child === profile.id)
       for (const save of beforeClose) {
-        try {
-          save()
-        } catch (e) {
-          console.error(e)
-        }
+        void track(async () => {
+          await save()
+        }).catch((e) => console.error(e))
       }
     beforeClose.clear()
     pause()

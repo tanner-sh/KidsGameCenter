@@ -1,4 +1,5 @@
 import { ref, computed } from 'vue'
+import { saveLocal, readLocal } from '../updates/barrier'
 import { dateKey } from '../client'
 import { mode, profile, message, unique } from './profile'
 import type { GameClock } from '../runtime/GameClock'
@@ -19,7 +20,7 @@ const revision = ref(0)
 function read(): History {
   revision.value
   try {
-    const data = JSON.parse(localStorage['rounds:' + profile.id] || 'null')
+    const data = JSON.parse(readLocal('rounds:' + profile.id) || 'null')
     if (Array.isArray(data?.pending) && Array.isArray(data?.totals)) return data
   } catch {
     message.value = '本机成长记录无法读取'
@@ -28,7 +29,7 @@ function read(): History {
 }
 function write(data: History) {
   try {
-    localStorage['rounds:' + profile.id] = JSON.stringify(data)
+    saveLocal('rounds:' + profile.id, JSON.stringify(data))
     revision.value++
   } catch {
     message.value = '本机空间不足，成长记录未保存'

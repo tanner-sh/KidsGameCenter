@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { existsSync, createReadStream, statSync } from 'node:fs'
+import { createReadStream, statSync } from 'node:fs'
 import { extname, resolve } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { context, auth, check } from './backend/auth.mjs'
@@ -7,7 +7,8 @@ import { player } from './backend/player.mjs'
 import { manage } from './backend/family.mjs'
 import { ludo } from './backend/ludo.mjs'
 import { maintain } from './backend/store.mjs'
-const root = resolve('dist')
+import { publish, staticPath } from './backend/releases.mjs'
+const deployed = publish(resolve('dist'))
 const ws = new WebSocketServer({ noServer: true, maxPayload: 256 })
 function push(target) {
   const custom = target.startsWith('ludo:')
@@ -18,6 +19,11 @@ function push(target) {
 async function api(req, res, path) {
   res.setHeader('Content-Type', 'application/json')
   res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-Forest-Release', deployed.release.id)
+  if (path === '/api/release' && req.method === 'GET') {
+    res.end(JSON.stringify(deployed.release))
+    return
+  }
   try {
     check(req.method === 'POST' && req.headers['x-forest'] === '1', '请求无效', 403)
     const parts = []
@@ -82,18 +88,21 @@ const server = createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname
     if (path.startsWith('/api/')) return await api(req, res, path)
-    const asset = resolve(
-      root,
-      '.' + (['/', '/parent', '/parent/'].includes(path) ? '/index.html' : path),
+    const asset = staticPath(
+      deployed,
+      ['/', '/parent', '/parent/'].includes(path) ? '/index.html' : path,
     )
-    if (!asset.startsWith(root + '/') || !existsSync(asset) || !statSync(asset).isFile()) {
+    if (!asset || !statSync(asset).isFile()) {
       res.writeHead(404)
       res.end()
       return
     }
     res.writeHead(200, {
       'Content-Type': mime[extname(asset)] || 'application/octet-stream',
-      'Cache-Control': path.startsWith('/assets/') ? 'public,max-age=31536000,immutable' : 'no-cache',
+      'Cache-Control':
+        path.startsWith('/assets/') || path.startsWith('/releases/')
+          ? 'public,max-age=31536000,immutable'
+          : 'no-cache',
     })
     createReadStream(asset).pipe(res)
   } catch {

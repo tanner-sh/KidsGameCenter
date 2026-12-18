@@ -1,8 +1,9 @@
-import { gameFiles, packs } from './scripts/packs.ts'
+import { packs } from './scripts/packs.ts'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
+  base: './',
   worker: { format: 'es' },
   build: {
     manifest: true,
@@ -17,7 +18,12 @@ export default defineConfig({
     vue(),
     packs(),
     VitePWA({
-      registerType: 'prompt',
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      scope: '/',
+      base: '/',
+      injectManifest: { injectionPoint: undefined },
       injectRegister: false,
       manifest: {
         name: '森林游乐园',
@@ -32,32 +38,6 @@ export default defineConfig({
           sizes: size + 'x' + size,
           type: 'image/png',
         })),
-      },
-      workbox: {
-        clientsClaim: true,
-        manifestTransforms: [
-          async (entries) => ({
-            manifest: entries.filter((entry) => !gameFiles.has(entry.url)),
-            warnings: [],
-          }),
-        ],
-        runtimeCaching: [
-          {
-            urlPattern: ({ url, sameOrigin }) =>
-              sameOrigin &&
-              (url.pathname.startsWith('/assets/') ||
-                url.pathname.startsWith('/hands/') ||
-                url.pathname.startsWith('/game-assets/')),
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'forest-packs-v2',
-
-              cacheableResponse: { statuses: [200] },
-            },
-          },
-        ],
-        globPatterns: ['packs.json', '**/*.{js,css,html,png,svg,woff2,webp,mp3}'],
-        navigateFallbackDenylist: [/^\/api/],
       },
     }),
   ],

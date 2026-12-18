@@ -5,8 +5,6 @@ import type { Child } from './core/profile'
 import { policies } from '../shared/offline.mjs'
 import {
   ready,
-  update,
-  upgrade,
   downloadPack,
   removePack,
   downloaded,
@@ -16,6 +14,7 @@ import {
   persistent,
   requestPersistence,
 } from './offline'
+import { buildVersion, checkNow, applyNow, info, label } from './updates/client'
 
 type Binding = {
   name: string
@@ -134,10 +133,34 @@ async function download() {
   </template>
   <section class="box">
     <h3>本机离线游戏</h3>
+    <div class="release-info">
+      <b>本机版本 {{ buildVersion }}</b>
+      <p v-if="info.target">服务器版本 {{ info.target }}</p>
+      <p role="status">
+        {{ label }}<span v-if="info.reason"> · {{ info.reason }}</span>
+      </p>
+      <progress
+        v-if="info.phase === 'preparing'"
+        :value="info.progress"
+        max="100"
+        aria-label="更新下载进度"
+      />
+      <p v-if="info.checked">上次检查 {{ new Date(info.checked).toLocaleString('zh-CN') }}</p>
+      <div class="row">
+        <button :disabled="busy || info.phase === 'preparing'" @click="checkNow()">立即检查</button>
+        <button v-if="['failed', 'hold', 'error'].includes(info.phase)" @click="checkNow(true)">
+          重新下载失败文件
+        </button>
+        <button v-if="info.phase === 'ready'" @click="applyNow()">安装新版本</button>
+      </div>
+    </div>
     <label
       >自动下载和更新
       <input type="checkbox" :checked="autoDownload" @change="setAutoDownload(!autoDownload)" />
     </label>
+    <p v-if="!autoDownload">
+      需要下载已安装游戏的新文件时，当前版本会保留到您重新开启自动下载或手动更新。
+    </p>
     <p>已允许离线的专属设备进入大厅后，自动下载可玩的游戏。手动清除的游戏需再次点击下载。</p>
     <p>{{ persistent === true ? '已获得持久存储权限' : '浏览器可能在空间不足时清理缓存' }}</p>
     <button v-if="persistent === false" @click="requestPersistence">申请持久存储</button>
@@ -154,8 +177,24 @@ async function download() {
         </button>
       </div>
     </details>
-    <button :disabled="!ready || busy" @click="download">全部下载</button
-    ><button v-if="update" @click="upgrade">安装新版本</button>
+    <button :disabled="!ready || busy" @click="download">全部下载</button>
     <button @click="confirmAction('leave', {}, '解除本浏览器的游戏设备绑定？')">解除本机绑定</button>
   </section>
 </template>
+<style scoped>
+.release-info {
+  border-radius: 16px;
+  background: #eff9f4;
+  padding: 14px;
+  margin-bottom: 12px;
+  color: #145343;
+  overflow-wrap: anywhere;
+}
+.release-info p {
+  margin: 6px 0;
+}
+.release-info progress {
+  width: 100%;
+  accent-color: #14785a;
+}
+</style>

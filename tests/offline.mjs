@@ -30,10 +30,11 @@ try {
 
   // 模拟构建后资源改名，仅凭旧缓存即可离线恢复对应文件。
   await page.evaluate(async () => {
-    const cache = await caches.open('forest-packs-v2')
+    const old = await caches.open('forest-packs-v2')
+    const cache = await caches.open('forest-games-v3')
     const packs = await (await fetch('/packs.json')).json()
-    const path = packs.bowling.files[0].url
-    await cache.put('/assets/old-bowling.js', await cache.match(path))
+    const path = '/__forest/' + packs.bowling.files[0].hash
+    await old.put('/assets/old-bowling.js', await cache.match(path))
     await cache.delete(path)
   })
   await ctx.setOffline(true)

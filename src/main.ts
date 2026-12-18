@@ -1,6 +1,8 @@
 import { createApp } from 'vue'
 import { request } from './client'
 import './style.css'
+import { startOffline } from './offline'
+import { updating } from './updates/client'
 
 async function boot() {
   const view = new URLSearchParams(location.search).get('view')
@@ -8,7 +10,8 @@ async function boot() {
   const explicitParent =
     location.pathname === '/parent' || location.pathname === '/parent/' || view === 'parent'
   // The URL carries only the navigation intent. Server cookies determine access.
-  if (view || explicitParent) history.replaceState(null, '', '/' + location.hash)
+  if (view || explicitParent || location.search.includes('forest'))
+    history.replaceState(null, '', '/' + location.hash)
   let parent = explicitParent && !pairing
   if (!parent && view !== 'play' && !pairing && navigator.onLine) {
     try {
@@ -23,6 +26,13 @@ async function boot() {
     if (/^#\d{6}$/.test(location.hash)) location.reload()
   })
   const page = parent ? await import('./Parent.vue') : await import('./Gate.vue')
-  createApp(page.default, parent ? {} : { startPairing: pairing || view === 'play' }).mount('#app')
+  createApp(
+    page.default,
+    parent ? {} : { startPairing: pairing || (!updating && view === 'play') },
+  ).mount('#app')
 }
-void boot()
+startOffline()
+void boot().catch((error) => {
+  window.dispatchEvent(new Event('forest-boot-failed'))
+  console.error(error)
+})

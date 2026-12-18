@@ -1,4 +1,5 @@
 import { get, set, del, setMany } from 'idb-keyval'
+import { checkpoint, forgetWrite, track } from '../updates/barrier'
 import { slotKey } from '../../shared/catalog.mjs'
 import { games, slotInfo, slots, type Game } from './registry'
 import { profile, message, type Child } from './profile'
@@ -9,6 +10,7 @@ let revision = 0
 const replacedAt = new Map<string, number>()
 export function invalidateSlot(slot: string) {
   replacedAt.set(slot, ++revision)
+  forgetWrite(keyFor(profile.id, slot))
 }
 export const mark = (slot: string) => pending.set(slot, ++revision)
 export function acknowledge(slot: string, change: number) {
@@ -47,7 +49,8 @@ export function badge(label: string) {
   if (skills.has(label)) return
   skills.add(label)
   mark('skills')
-  void writeSlot(profile.id, 'skills', JSON.stringify([...skills])).catch(storageError)
+  const id = profile.id
+  void checkpoint(key, () => writeSlot(id, 'skills', JSON.stringify([...skills]))).catch(storageError)
 }
 function storageError() {
   message.value = '本机存储空间不足，进度可能未保存'
@@ -55,6 +58,7 @@ function storageError() {
 export function storage(game: Game, level: number, signal: AbortSignal) {
   const id = profile.id
   const openedAt = revision
+  const incompatible = new Set<string>()
   function key(name: string) {
     signal.throwIfAborted()
     if (profile.id !== id) throw Error('档案已切换')
@@ -68,17 +72,30 @@ export function storage(game: Game, level: number, signal: AbortSignal) {
     return JSON.parse(localStorage.getItem(keyFor(id, slot)) || 'null')
   }
   async function load<T>(name = 'progress'): Promise<T | null> {
-    const value = await slotValue(profile, key(name))
+    const slot = key(name)
+    if (large(slot)) {
+      const version = await get<number>('schema:' + keyFor(id, slot))
+      if (version !== undefined && version > game.schemaVersion) {
+        incompatible.add(slot)
+        throw Error('存档来自更新版本，已保留原进度')
+      }
+    }
+    const value = await slotValue(profile, slot)
     signal.throwIfAborted()
     return value === null ? null : JSON.parse(value)
   }
   async function save(name: string, data: unknown) {
     const slot = key(name)
-    if ((replacedAt.get(slot) ?? 0) > openedAt) return
+    if ((replacedAt.get(slot) ?? 0) > openedAt || incompatible.has(slot)) return
     if (game.slots[name] === 'max' && data !== null && Number(data) <= Number(read(name))) return
     mark(slot)
     try {
-      await writeSlot(id, slot, data === null ? null : JSON.stringify(data))
+      const value = data === null ? null : JSON.stringify(data)
+      await checkpoint(keyFor(id, slot), async () => {
+        if ((replacedAt.get(slot) ?? 0) > openedAt) return
+        await writeSlot(id, slot, value)
+        if (profile.id === id) mark(slot)
+      })
     } catch {
       storageError()
     }
@@ -92,14 +109,20 @@ export function storage(game: Game, level: number, signal: AbortSignal) {
       if (!large(slot)) throw Error('只能批量迁移已注册的进度')
       return { slot, value: u.data === null ? undefined : JSON.parse(JSON.stringify(u.data)) }
     })
-    await setMany(changes.map((c) => [keyFor(id, c.slot), c.value]))
-    if (profile.id === id) for (const c of changes) mark(c.slot)
+    await checkpoint('migration:' + id + ':' + game.id, async () => {
+      if (changes.some((c) => (replacedAt.get(c.slot) ?? 0) > openedAt)) return
+      await setMany(changes.map((c) => [keyFor(id, c.slot), c.value]))
+      if (profile.id === id) for (const c of changes) mark(c.slot)
+    })
   }
   async function migrate(name: string, convert: (old: unknown, version: number) => unknown) {
     const slot = key(name),
       k = keyFor(id, slot)
     const version = (await get<number>('schema:' + k)) ?? 1
-    if (version > game.schemaVersion) throw Error('需要更新游戏版本')
+    if (version > game.schemaVersion) {
+      incompatible.add(slot)
+      throw Error('存档来自更新版本，已保留原进度')
+    }
     if (version === game.schemaVersion) return
     const old = await load(name)
     const next = old === null ? null : convert(old, version)
@@ -109,5 +132,13 @@ export function storage(game: Game, level: number, signal: AbortSignal) {
     mark(slot)
     await set('schema:' + k, game.schemaVersion)
   }
-  return { read, load, save, migrate, migrateSlots, submitScore: (n: number) => save('best', n) }
+  return {
+    read,
+    load,
+    save,
+    migrate: (name: string, convert: (old: unknown, version: number) => unknown) =>
+      track(() => migrate(name, convert)),
+    migrateSlots,
+    submitScore: (n: number) => save('best', n),
+  }
 }

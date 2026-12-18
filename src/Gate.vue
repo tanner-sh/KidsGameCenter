@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watchEffect } from 'vue'
 import { state, choices, message, offline, type Child } from './core/profile'
 import { sync } from './core/sync'
 import { Gamepad2, LockKeyhole, QrCode } from '@lucide/vue'
 import { request, symbols, enterParent } from './client'
-import { update, upgrade } from './offline'
+import { scene, resuming, lobbyHint, appMounted } from './updates/client'
 import Animal from './Animal.vue'
 import App from './App.vue'
 const props = defineProps<{ startPairing: boolean }>()
@@ -15,6 +15,13 @@ const code = ref(/^#\d{6}$/.test(location.hash) ? location.hash.slice(1) : ''),
   selected = ref<Child>(),
   pattern = ref(''),
   busy = ref(false)
+watchEffect(() => {
+  if (state.value === 'ready') return
+  scene.value =
+    !busy.value && !selected.value && !code.value && (state.value === 'select' || welcome.value)
+      ? 'gate'
+      : 'busy'
+})
 if (location.hash) history.replaceState({}, '', '/')
 async function claim() {
   busy.value = true
@@ -53,7 +60,7 @@ function cancel() {
 }
 onMounted(() => {
   localStorage.lastMode = 'play'
-  void sync('list')
+  void sync(resuming ? 'play' : 'list').then(appMounted)
   const abort = new AbortController()
   const timer = setInterval(() => {
     if (!document.hidden && state.value !== 'unbound' && !selected.value)
@@ -130,7 +137,7 @@ onMounted(() => {
             <LockKeyhole />家长中心
           </button>
         </template>
-        <button v-if="update" class="primary" @click="upgrade">安装新版本</button>
+        <small v-if="lobbyHint" role="status">{{ lobbyHint }}</small>
       </div>
     </div>
   </div>

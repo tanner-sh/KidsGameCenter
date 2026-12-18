@@ -1,9 +1,13 @@
-import { chromium } from 'playwright'
+import { chromium, webkit } from 'playwright'
 import { fixture } from './fixture.mjs'
-export async function player() {
+export async function player(engine = 'chrome') {
   const f = await fixture()
-  const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
-  const page = await browser.newPage({ viewport: { width: 1133, height: 744 }, hasTouch: true })
+  const browser =
+    engine === 'webkit'
+      ? await webkit.launch()
+      : await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
+  const context = await browser.newContext({ viewport: { width: 1133, height: 744 }, hasTouch: true })
+  const page = await context.newPage()
   page.setDefaultTimeout(12000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))

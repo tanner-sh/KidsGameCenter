@@ -4,10 +4,10 @@ import { games } from '../backend/catalog.mjs'
 import { readFileSync } from 'node:fs'
 const packs = JSON.parse(readFileSync('dist/packs.json'))
 const { page, click, close, errors, start, post, id } = await player()
-const names = (id) => packs[id].files.map((f) => f.url)
+const names = (id) => packs[id].files.map((f) => '/__forest/' + f.hash)
 const cache = () =>
   page.evaluate(async () =>
-    (await (await caches.open('forest-packs-v2')).keys()).map((r) => new URL(r.url).pathname),
+    (await (await caches.open('forest-games-v3')).keys()).map((r) => new URL(r.url).pathname),
   )
 try {
   await click('设备')
@@ -26,7 +26,7 @@ try {
   await download('水果风暴')
   assert.deepEqual((await cache()).sort(), names('fruit').sort())
   await page.evaluate(
-    async (url) => (await caches.open('forest-packs-v2')).put(url, new Response('corrupt')),
+    async (url) => (await caches.open('forest-games-v3')).put(url, new Response('corrupt')),
     names('fruit')[0],
   )
   await page.reload()

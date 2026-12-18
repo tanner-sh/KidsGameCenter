@@ -5,6 +5,8 @@ export async function request(op: string, data: unknown = {}) {
     body: JSON.stringify(data),
     signal: AbortSignal.timeout(9000),
   })
+  const release = res.headers.get('X-Forest-Release')
+  if (release) window.dispatchEvent(new CustomEvent('forest-release', { detail: release }))
   const result = await res.json()
   if (!res.ok) throw Object.assign(Error(result.error), { status: res.status })
   return result

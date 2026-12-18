@@ -135,6 +135,7 @@ export function createPad(scope: () => Scope, pause: () => void) {
     }
   }
   function route(s: Scope, key: Button) {
+    window.dispatchEvent(new Event('forest-pad'))
     if (s === 'game') {
       if (key === 'pause') pause()
       else hub.command?.(key)

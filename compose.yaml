@@ -6,8 +6,10 @@ services:
       - "127.0.0.1:${PORT:-8080}:8080"
     environment:
       TZ: Asia/Shanghai
+      RELEASE_DIR: /app/releases
     volumes:
       - forest_data:/app/data
+      - forest_releases:/app/releases
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080').then(r=>{if(!r.ok)process.exit(1)})"]
       interval: 30s
@@ -15,3 +17,4 @@ services:
       retries: 3
 volumes:
   forest_data:
+  forest_releases:

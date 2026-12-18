@@ -6,7 +6,11 @@ self.onmessage = async ({ data }) => {
       detector = await HandLandmarker.createFromOptions(
         { wasmLoaderPath: data.loader, wasmBinaryPath: data.wasm },
         {
-          baseOptions: { modelAssetPath: '/hands/hand.task' },
+          baseOptions: {
+            modelAssetPath: import.meta.env.DEV
+              ? '/hands/hand.task'
+              : new URL('../hands/hand.task', self.location.href).href,
+          },
           runningMode: 'VIDEO',
           numHands: 2,
           minTrackingConfidence: 0.55,

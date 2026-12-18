@@ -1,4 +1,5 @@
 import { sendRounds, receiveGrowth } from './growth'
+import { blocked, track, saveLocal } from '../updates/barrier'
 import { grantFor, validGrant } from '../../shared/offline.mjs'
 import { ref } from 'vue'
 import { get, set } from 'idb-keyval'
@@ -21,7 +22,11 @@ import {
 import { slotValue, writeSlot, pending, scan, mark, acknowledge, invalidateSlot } from './storage'
 export function save() {
   if (state.value !== 'ready') return
-  localStorage[cacheKey()] = JSON.stringify(profile)
+  try {
+    saveLocal(cacheKey(), JSON.stringify(profile))
+  } catch {
+    message.value = '本机存储空间不足，请释放空间后重试'
+  }
 }
 let device = '',
   busy = false,
@@ -139,6 +144,10 @@ async function receive(data: any, sent: Slot[]) {
 }
 export const resetRound = ref(0)
 export async function sync(op = 'play', extra: Record<string, unknown> = {}): Promise<void> {
+  if (blocked()) return
+  return track(() => runSync(op, extra))
+}
+async function runSync(op: string, extra: Record<string, unknown>): Promise<void> {
   if (busy) {
     if (op === 'play') {
       retry = true
@@ -278,6 +287,10 @@ function usageDelta() {
 type ChildUsage = typeof profile.usage
 let sequence = 0
 export async function refreshControl() {
+  if (blocked()) return
+  return track(runControl)
+}
+async function runControl() {
   if (!busy || state.value !== 'ready') return sync()
   const seq = ++sequence,
     id = profile.id

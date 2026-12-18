@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, watch, watchEffect } from 'vue'
+import { scene, appMounted } from './updates/client'
 import { House, Users, ChartNoAxesColumn, TabletSmartphone, Settings, LockKeyhole } from '@lucide/vue'
 import { set } from 'idb-keyval'
 import { request, dateKey, live } from './client'
@@ -234,6 +235,19 @@ async function migrate(p: Child) {
 }
 const clearText = ref(''),
   adminPassword = ref('')
+watchEffect(() => {
+  scene.value =
+    dashboard.value &&
+    !busy.value &&
+    !editing.value &&
+    !binding.value &&
+    !pairCode.value &&
+    !clearText.value &&
+    !adminPassword.value &&
+    !itemName.value
+      ? 'parent'
+      : 'busy'
+})
 function clearFamily() {
   if (!confirm('将清空全部档案、设备、奖励、其他家长和通行密钥，仅保留管理员账号及本地备份。确定继续？'))
     return
@@ -260,7 +274,7 @@ watch([start, end], () => {
   if (dashboard.value) void refresh()
 })
 onMounted(() => {
-  void init()
+  void init().then(appMounted)
   window.addEventListener('pageshow', (e) => {
     if (e.persisted) location.reload()
   })
