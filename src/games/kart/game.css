@@ -709,3 +709,457 @@
     font-size: 12px;
   }
 }
+
+/* Garage postcard, travel book and multi-stage results */
+.kart-setup {
+  gap: clamp(6px, 1.95cqh, 16px);
+}
+.kart-setup h1 {
+  font-size: clamp(30px, min(6.9cqw, 11cqh), 88px);
+}
+.kart .kart-route {
+  border-radius: clamp(13px, 2cqh, 22px);
+  border: 2px solid #fff7d9a3;
+  background: #083d37bd;
+  text-align: left;
+  padding: 4px;
+  justify-content: flex-start;
+  gap: clamp(8px, 1.25cqw, 18px);
+}
+.kart-route .kart-postcard {
+  width: 28%;
+  height: clamp(40px, 10cqh, 88px);
+  border-radius: clamp(9px, 1.58cqh, 18px);
+}
+.kart-route b {
+  font-size: clamp(16px, min(2.45cqw, 4cqh), 28px);
+  white-space: nowrap;
+}
+.kart-route > .lucide {
+  margin-left: auto;
+  margin-right: 2%;
+  color: var(--gold);
+  width: 1.34em;
+}
+.kart-route .kart-place {
+  justify-content: flex-start;
+  font-size: clamp(12px, min(1.7cqw, 2.6cqh), 17px);
+  color: #fff2b7;
+}
+.kart-tools {
+  display: flex;
+  justify-content: space-evenly;
+  gap: 10px;
+}
+.kart-tools button {
+  font-size: clamp(13px, min(2cqw, 3cqh), 18px);
+  min-height: 42px;
+}
+.kart-tools svg {
+  color: #ffe397;
+}
+.kart .kart-album {
+  background: #073932a8;
+  padding: 0.32em 0.69em;
+  border-radius: 30px;
+}
+.kart-padhint {
+  margin-top: -1cqh;
+}
+.kart .kart-continue {
+  flex: 1.7;
+  flex-direction: column;
+  gap: 0;
+  font-size: clamp(17px, min(3cqw, 4cqh), 25px);
+  padding: 0.13em 0.32em;
+}
+.kart-continue small {
+  font-size: clamp(11px, min(1.6cqw, 2.5cqh), 16px);
+}
+.kart .kart-book {
+  background: #092f2cbb;
+}
+.kart-book .kart-card {
+  width: min(96%, 850px);
+  padding: clamp(12px, 3cqh, 28px);
+  gap: clamp(8px, 3cqh, 20px);
+}
+.kart .kart-book header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0;
+  background: none;
+}
+.kart-book h3 {
+  font-size: clamp(20px, 4cqh, 32px);
+}
+.kart-book header button {
+  justify-self: start;
+  padding: 5px 12px;
+  border-radius: 22px;
+  background: #e4f1df;
+  font-size: clamp(14px, 3.4cqh, 18px);
+  min-height: 38px;
+}
+.kart-pages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 1.4cqw, 16px);
+}
+.kart-pages article {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(4px, 1.25cqh, 12px);
+  border-radius: 19px;
+  padding: 6px 6px 10px;
+  background: #e4f2e0;
+  border: 3px solid transparent;
+}
+.kart-pages .selected {
+  border-color: #f9ac13;
+  background: #fff1ba;
+}
+.kart-pages article button {
+  position: relative;
+  font-size: clamp(13px, 1.9cqw, 18px);
+  border-radius: 12px;
+  white-space: nowrap;
+}
+.kart-pages article button:first-child {
+  flex-direction: column;
+}
+.kart-pages .kart-postcard {
+  width: 100%;
+  border-radius: 11px;
+  max-height: 21cqh;
+}
+.kart-pages article button:first-child b {
+  font-size: clamp(16px, 2.55cqw, 23px);
+}
+.kart-pages article button:first-child > .lucide {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  padding: 4px;
+  background: #137957;
+  color: white;
+  border-radius: 50%;
+  width: 1.7em;
+  height: 1.7em;
+}
+.kart-pages article:not(.visited) button:disabled:not(:only-child) .kart-postcard {
+  filter: saturate(0.18);
+  opacity: 0.73;
+}
+.kart-book small,
+.kart-prize,
+.kart-relay span {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+}
+.kart-book small {
+  font-size: clamp(12px, min(2.4cqw, 2.6cqh), 16px);
+}
+.kart-pages article button + button {
+  background: #fffef6;
+  min-height: clamp(32px, 7.8cqh, 48px);
+}
+.kart-pages article button[aria-pressed='true'] {
+  background: #14735f;
+  color: #fff;
+}
+.kart-pages article button + button:disabled {
+  background: #e1e6d6;
+  color: #5e6c64;
+}
+.kart-pages article button:disabled {
+  cursor: default;
+}
+.kart-prize {
+  color: #a25308;
+  font-size: 15px;
+}
+.kart-prize svg {
+  fill: #ffcc42;
+}
+.kart-results-gates span {
+  padding: 0.1em 0.28em;
+  border-radius: 12px;
+}
+.kart-results-gates .playing {
+  background: #ffe287;
+}
+.kart-results-gates .second {
+  margin-left: -0.78em;
+  transform: scaleX(-1);
+}
+.kart .kart-points {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  font-size: clamp(12px, 2.6cqh, 16px);
+}
+.kart-points span {
+  border-radius: 10px;
+  padding: 0.28em 0;
+  background: #cce8ee;
+  white-space: nowrap;
+}
+.kart-points .mine {
+  background: #ffdf6e;
+}
+.kart .kart-points:has(span:nth-child(4):last-child) {
+  grid-template-columns: repeat(2, 1fr);
+}
+.kart-points b {
+  border-left: 1px solid #103f3759;
+  margin-left: 0.2em;
+  padding-left: 0.45em;
+}
+@container (max-aspect-ratio:97/100) {
+  .kart .kart-points {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+.kart-relay {
+  display: flex;
+  justify-content: space-evenly;
+  color: #006752;
+}
+.kart-meter b {
+  top: -1px;
+  position: absolute;
+  width: 8px;
+  height: 11px;
+  border: 2px solid #fff5d7;
+  border-radius: 4px;
+  background: #08675d;
+  transform: translateX(-50%);
+}
+.kart-meter b.lit {
+  background: #ffbb18;
+}
+.kart .kart-item.attention,
+.kart .kart-steer.teaching {
+  border-color: #ffed91;
+  box-shadow:
+    0 0 0 4px #ffbd2b99,
+    0 5px #246d54;
+}
+.kart-item:not(.pad) small {
+  color: #fff;
+  left: 0;
+  top: 50%;
+  transform: translate(-118%, -50%);
+}
+.kart-charge {
+  bottom: 9cqh;
+  gap: 0.38em;
+  background: #164a45ed;
+  pointer-events: none;
+}
+.kart-charge.full {
+  background: #04634d;
+  gap: 0;
+  color: #ffe964;
+}
+.kart-charge.full i {
+  width: 2.4em;
+}
+.kart-charge i {
+  width: clamp(55px, 10cqw, 125px);
+}
+.kart-charge.full svg {
+  fill: currentColor;
+}
+.kart[data-calm='true'] * {
+  transition: none;
+}
+@container (max-aspect-ratio:97/100) {
+  .kart-setup {
+    gap: 1.19cqh;
+    width: min(89cqw, 49cqh);
+  }
+  .kart-setup h1 {
+    font-size: min(12cqw, 5.5cqh);
+  }
+  .kart-route .kart-postcard {
+    height: 7cqh;
+  }
+  .kart-route b {
+    font-size: clamp(17px, 2.55cqh, 24px);
+  }
+  .kart-route .kart-place {
+    font-size: clamp(12px, 1.72cqh, 16px);
+  }
+  .kart-choose button {
+    font-size: clamp(13px, 1.8cqh, 19px);
+    padding: 0.16em;
+  }
+  .kart-badge {
+    width: min(13cqw, 6.4cqh);
+  }
+  .kart-tools button {
+    font-size: clamp(13px, 1.8cqh, 17px);
+  }
+  .kart-launch .kart-go {
+    font-size: clamp(20px, 2.94cqh, 30px);
+  }
+  .kart-charge {
+    bottom: 21cqh;
+  }
+  .kart-pages {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .kart-book .kart-card {
+    width: min(95%, 490px);
+    padding: 12px;
+    gap: 12px;
+  }
+  .kart-pages article {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+    padding: 5px;
+  }
+  .kart-pages article button:first-child {
+    grid-column: span 2;
+    flex-direction: row;
+    gap: 4cqw;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .kart-pages article button:first-child b {
+    font-size: clamp(16px, 4.5cqw, 23px);
+  }
+  .kart-pages .kart-postcard {
+    width: 38%;
+    height: min(12cqh, 22cqw);
+  }
+  .kart-pages article button + button {
+    min-height: clamp(30px, 5.2cqh, 43px);
+    font-size: clamp(13px, 3.9cqw, 17px);
+  }
+  .kart-book small {
+    justify-content: flex-start;
+    font-size: clamp(11px, 3cqw, 15px);
+  }
+  .kart-book > .kart-card > small {
+    justify-content: center;
+  }
+  .kart-book header button {
+    font-size: 13px;
+    padding: 5px 7px;
+  }
+}
+@container (max-height:455px) {
+  .kart-setup {
+    gap: 1.95cqh;
+    width: 46cqw;
+  }
+  .kart-setup h1 {
+    font-size: min(6cqw, 10.6cqh);
+  }
+  .kart .kart-route {
+    padding: 3px;
+  }
+  .kart-route .kart-postcard {
+    height: clamp(38px, 13.5cqh, 60px);
+  }
+  .kart-route b {
+    font-size: clamp(14px, 4.95cqh, 20px);
+  }
+  .kart-tools button {
+    min-height: 32px;
+    font-size: 13px;
+  }
+  .kart-padhint {
+    display: none;
+  }
+  .kart-choose button {
+    padding: 0.26em 0;
+  }
+  .kart-book .kart-card {
+    padding: 8px 13px;
+    gap: 5px;
+  }
+  .kart-book header button {
+    min-height: 30px;
+  }
+  .kart-pages article {
+    padding: 4px;
+    gap: 3px;
+    border-radius: 13px;
+  }
+  .kart-pages .kart-postcard {
+    max-height: 19cqh;
+  }
+  .kart-pages article button + button {
+    min-height: clamp(26px, 9.4cqh, 36px);
+  }
+  .kart-pages article button:first-child b {
+    font-size: 16px;
+  }
+  .kart-pages article button:first-child {
+    gap: 2px;
+  }
+  .kart-card.series {
+    gap: 4px;
+    padding: 8px 18px;
+  }
+  .kart-points span {
+    padding: 0.1em 0;
+  }
+  .kart-relay {
+    font-size: 12px;
+  }
+  .kart .kart-card .kart-prize {
+    display: flex;
+    font-size: 12px;
+  }
+  .kart-charge {
+    bottom: 5cqh;
+  }
+}
+@container (max-height:305px) {
+  .kart-setup {
+    width: 49cqw;
+  }
+  .kart .kart-results {
+    padding: 8px 15px;
+    gap: 4px;
+  }
+  .kart-book .kart-card {
+    gap: 3px;
+  }
+  .kart-pages article {
+    gap: 2px;
+  }
+  .kart .kart-results.series .kart-prize {
+    display: none;
+  }
+  .kart-card.series small {
+    font-size: 11px;
+  }
+  .kart-card.series .kart-stats b {
+    display: inline;
+    margin-right: 0.35em;
+  }
+  .kart-card.series .kart-results-gates {
+    font-size: 12px;
+  }
+  .kart-card.series .kart-medal {
+    font-size: 18px;
+  }
+  .kart-card.series .kart-medal svg {
+    height: 22px;
+  }
+  .kart-pages .kart-postcard {
+    max-height: 14cqh;
+  }
+}

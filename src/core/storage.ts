@@ -43,6 +43,16 @@ export async function writeSlot(id: string, slot: string, value: string | null) 
   if (value === null) await del(key)
   else await set(key, JSON.parse(value))
 }
+export function hasBadge(label: string) {
+  const value = localStorage.getItem(keyFor(profile.id, 'skills'))
+  if (!value) return false
+  try {
+    const labels: unknown = JSON.parse(value)
+    return Array.isArray(labels) && labels.includes(label)
+  } catch {
+    return false
+  }
+}
 export function badge(label: string) {
   const key = keyFor(profile.id, 'skills')
   const skills = new Set<string>(JSON.parse(localStorage[key] || '[]'))

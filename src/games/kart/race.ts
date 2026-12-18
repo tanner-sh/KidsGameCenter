@@ -1,4 +1,4 @@
-import { checks, clamp, curvature, gates, length, width, wrap } from './track.ts'
+import { clamp, courseFor, trackIds, type TrackId } from './track.ts'
 
 export type Driver = 0 | 1 | 2
 export const drivers = ['松鼠', '白兔', '刺猬'] as const
@@ -6,7 +6,14 @@ export const items = ['纸风车', '叶伞', '水花球', '蜻蜓翼'] as const
 export type Item = (typeof items)[number]
 export type Controls = { steer: number; gas: number; brake: number; drift: boolean; use: boolean }
 export const cruise = { steer: 0, gas: 1, brake: 0, drift: false, use: false }
-export type Options = { race: boolean; level: number; assist: boolean; splash: boolean }
+export type Options = {
+  race: boolean
+  level: number
+  assist: boolean
+  splash: boolean
+  track?: TrackId
+  sprint?: boolean
+}
 export const hz = 60
 export const readyTicks = 27
 export const linkTicks = (level: number) => (level === 1 ? 54 : 39)
@@ -53,14 +60,25 @@ function car(id: number, driver: Driver, racing: boolean) {
   }
 }
 export type Car = ReturnType<typeof car>
+function lapNotes() {
+  return { release: -1, firstTurn: -1, supply: false, early: 0, missLeft: 0, passed: -1, passGate: -1 }
+}
 export function newRace(opts: Options, driver: Driver, seed: number) {
   const count = opts.race ? (opts.level === 1 ? 4 : 6) : 1
   return {
-    version: 1,
-    ...opts,
+    version: 2,
+    track: opts.track ?? 'valley',
+    race: opts.race,
+    level: opts.level,
+    assist: opts.assist,
+    splash: opts.splash,
+    sprint: !!opts.sprint,
+    notes: lapNotes(),
     ticks: 0,
     seed: seed >>> 0,
-    laps: opts.race ? (opts.level === 1 ? 2 : 3) : 1,
+    // Each grid has a fixed pace drawn once, independent of the player's position.
+    pace: (Math.imul(seed, 2246822519) >>> 0) / 4294967296,
+    laps: opts.race && !opts.sprint ? (opts.level === 1 ? 2 : 3) : 1,
     cars: Array.from({ length: count }, (_, i) => car(i, ((driver + i) % 3) as Driver, opts.race)),
   }
 }
@@ -123,7 +141,7 @@ function pickup(r: Race, c: Car) {
   c.pickups++
   c.held = 0
 }
-function target(r: Race, c: Car) {
+export function target(r: Race, c: Car) {
   return r.cars
     .filter(
       (b) =>
@@ -169,6 +187,7 @@ export function setSplash(r: Race, allowed: boolean) {
 }
 // Only the next full-width line may advance the lap. Gate hits use a separate, narrower band.
 export function advanceChecks(r: Race, c: Car, previous: number, cues: Cue[]) {
+  const { checks, gates, length } = courseFor(r)
   const line = checks[c.check] + c.lap * length
   if (c.finish || previous >= line || c.s < line) return
   const emit = (e: Cue) => {
@@ -185,16 +204,19 @@ export function advanceChecks(r: Race, c: Car, previous: number, cues: Cue[]) {
       return
     }
     c.gateMask = c.chainMask = 0
+    if (!c.id) r.notes = lapNotes()
     emit('lap')
   } else if (n === 1 || (n === 2 && c.x >= 0 && r.race)) {
     if (!c.item) {
       pickup(r, c)
+      if (!c.id && n === 2) r.notes.supply = true
       emit('pickup')
     }
   } else {
     const i = n === 0 ? 0 : n - 1,
       gate = gates[i]
-    if (Math.abs(c.x - gate.x) < gate.half) {
+    if (!c.id && r.notes.release >= 0 && !c.link && c.s - r.notes.release < 50) r.notes.early |= 1 << i
+    if (gate.bands.some((b) => Math.abs(c.x - b.x) < b.half)) {
       c.wind = c.link ? 96 : 48
       c.gateMask |= 1 << i
       c.bellCount++
@@ -205,13 +227,19 @@ export function advanceChecks(r: Race, c: Car, previous: number, cues: Cue[]) {
         c.best = Math.max(c.best, bits(c.chainMask))
         emit('chain')
       } else emit('bell')
-    } else emit('miss')
+    } else {
+      if (!c.id && c.x < gate.x) r.notes.missLeft |= 1 << i
+      emit('miss')
+    }
     c.link = 0
   }
   emit('save')
 }
 
 function computer(r: Race, c: Car): Controls {
+  const { wrap, curvature, gates } = courseFor(r)
+  if (r.version !== 1) return planDrive(r, c)
+
   const d = wrap(c.s),
     hard = r.level === 2
   const curve = curvature(c.s + 5)
@@ -238,6 +266,57 @@ function computer(r: Race, c: Car): Controls {
   const pace = (hard ? 0.994 : 0.992) - 0.012 * mood
   return { steer, drift, use, gas: pace - (hard ? 0.8 : 2.05) * Math.abs(curve), brake: 0 }
 }
+// A driver chooses a lane far enough ahead to steer through the turn. All
+// steering, acceleration and item effects still go through the player's physics.
+function planDrive(r: Race, c: Car): Controls {
+  const track = courseFor(r)
+  const d = track.wrap(c.s),
+    curve = track.curvature(c.s + 3)
+  const hard = r.level === 2
+  const lead = hard && c.id === 1
+  const mood = (c.id + c.lap) % 4
+  const gate = track.gates.find((g) => g.s > d && g.s - d < 48)
+  const left = gate ? gate.s - d : Infinity
+  const wantsGift = gate === track.gates[1] && !c.item && !lead && mood === 1
+  const side = c.id % 2 ? 1 : -1
+  let lane =
+    (c.driver === 1 ? Math.sign(curve) * 1.25 : 0) +
+    Math.sin(c.s * 0.033 + c.id * 2) * (lead ? 0.35 : 1.9)
+  if (gate) {
+    lane = gate.bands.length > 1 ? side * 2.6 : gate.x
+    if (wantsGift || (!hard && mood === 3 && gate === track.gates[1])) lane = 3.1
+    if (!hard && mood === 2 && gate !== track.gates[1]) lane = 4.2 * side
+  }
+  const front = r.cars
+    .filter(
+      (b) =>
+        !b.finish && b.s > c.s && b.s - c.s < (hard ? 9 : 12) && Math.abs(b.x - c.x) < (hard ? 2 : 2.6),
+    )
+    .sort((a, b) => a.s - b.s)[0]
+  if (front && left > 16) {
+    const passSide = front.x > 0 ? -1 : 1
+    lane = front.x + passSide * (hard ? 2.7 : 3.4)
+  }
+  if (c.warning && hard && !c.shield && c.item !== '叶伞') lane = c.targetX >= 0 ? -3 : 3
+  let steer = curve * (hard ? 16 : 14) + clamp(lane - c.x, -4, 4) * 0.19
+  const drift = hard && !wantsGift && !!gate && left > 4 && left < 21 && (lead || mood !== 3)
+  if (drift) {
+    const dir = Math.sign(track.curvature(gate!.s - 6))
+    steer = dir * (lead ? 0.25 : 0.32) + clamp((lane - c.x) * 0.09, -0.11, 0.11)
+  }
+  const exit = Math.abs(curve) < 0.009 || Math.abs(track.curvature(c.s + 10)) < Math.abs(curve)
+  const use =
+    c.item === '水花球'
+      ? !!target(r, c)
+      : c.item === '叶伞'
+        ? !!c.warning || c.held > (c.driver === 2 ? 550 : 270)
+        : c.held > 50 + c.id * 13 && !c.wind && !c.dash && (c.driver !== 0 || exit || c.held > 235)
+  const pace = lead
+    ? 0.963 + 0.022 * r.pace
+    : (hard ? 0.985 : 0.983 + 0.016 * r.pace) - 0.012 * mood - (hard ? 0.83 : 2.38) * Math.abs(curve)
+  return { steer: clamp(steer, -1, 1), gas: pace, brake: 0, drift, use }
+}
+
 const timers = [
   'recovery',
   'bump',
@@ -267,6 +346,7 @@ function decay(c: Car, cues: Cue[]) {
   }
 }
 function drive(r: Race, c: Car, input: Controls, cues: Cue[]) {
+  const { curvature, width } = courseFor(r)
   const limit = speedLimit(r.level),
     curve = curvature(c.s),
     turn = clamp(input.steer, -1, 1)
@@ -279,6 +359,7 @@ function drive(r: Race, c: Car, input: Controls, cues: Cue[]) {
   const brake = clamp(input.brake, 0, 1)
   const steer = c.recovery ? 0 : turn
   c.steer += clamp(steer - c.steer, -dt * 7, dt * 7)
+  if (!c.id && r.notes.firstTurn < 0 && Math.abs(c.steer) > 0.08) r.notes.firstTurn = r.ticks
   const driftCurve = Math.abs(curve) > 0.004 ? curve : curvature(c.s + 8)
   const realBend = Math.abs(driftCurve) > 0.004
   if (brake || c.recovery || c.speed < limit * 0.45) cancelDrift(c)
@@ -286,6 +367,7 @@ function drive(r: Race, c: Car, input: Controls, cues: Cue[]) {
     if (c.charge >= readyTicks) {
       c.dash = 36
       c.link = linkTicks(r.level)
+      if (!c.id) r.notes.release = c.s
       emit('release')
     }
     cancelDrift(c)
@@ -337,7 +419,9 @@ function drive(r: Race, c: Car, input: Controls, cues: Cue[]) {
   advanceChecks(r, c, previous, cues)
 }
 
-function separate(cars: Car[]) {
+function separate(r: Race) {
+  const { cars } = r,
+    { length, width, wrap } = courseFor(r)
   for (const a of cars)
     for (const b of cars) {
       if (a.id >= b.id || a.finish || b.finish) continue
@@ -358,18 +442,40 @@ function separate(cars: Car[]) {
     }
 }
 // The sole simulation clock is the host's fixed 60 Hz step. Cues are for the human driver only.
-export function tick(r: Race, input: Controls) {
+function step(r: Race, input: Controls) {
   const cues: Cue[] = []
-  if (r.cars[0].finish) return cues
+  const player = r.cars[0]
+  const ahead =
+    !player.finish && player.wind && player.chainMask
+      ? r.cars.filter((c) => !c.finish && c.s > player.s)
+      : []
   const actions = r.cars.map((c) => (c.id ? computer(r, c) : input))
   for (const c of r.cars) if (!c.finish) decay(c, cues)
   for (const c of r.cars) if (!c.finish && actions[c.id].use) useItem(r, c, cues)
   for (const c of r.cars) if (!c.finish) drive(r, c, actions[c.id], cues)
-  separate(r.cars)
+  separate(r)
+  if (ahead.length && player.wind) {
+    const gate = player.check === 1 ? 0 : player.check - 2
+    const passed = ahead.find((c) => c.s < player.s || (player.finish && c.finish > player.finish))
+    if (passed && player.chainMask & (1 << gate)) {
+      r.notes.passed = passed.driver
+      r.notes.passGate = gate
+    }
+  }
   r.ticks++
   return cues
 }
 
+export function tick(r: Race, input: Controls) {
+  return r.cars[0].finish ? [] : step(r, input)
+}
+// Only the cup needs every driver's rank. Finish the AI race offscreen on
+// a private copy, without moving the race or consuming the next stage's time.
+export function ranks(r: Race) {
+  const finish = structuredClone(r)
+  for (let i = 0; i < 60 * 90 && finish.cars.some((c) => !c.finish); i++) step(finish, cruise)
+  return finish.cars.map((c) => place(finish, c))
+}
 export type Snapshot = { id: string; seconds: number; race: Race }
 const counters = [
   ...timers,
@@ -386,6 +492,7 @@ const counters = [
   'contact',
 ] as const
 function inSegment(c: Car, r: Race, start: number) {
+  const { length, checks } = courseFor(r)
   if (c.finish) {
     return (
       c.finish > 0 && c.finish <= r.ticks && c.lap === r.laps && c.check === 0 && c.s === length * r.laps
@@ -409,16 +516,36 @@ export function validSave(value: unknown, opts: Options): value is Snapshot {
   const r = save.race
   if (
     !r ||
-    r.version !== 1 ||
+    ![1, 2].includes(r.version) ||
+    !trackIds.includes(r.track) ||
+    (r.version === 1 && (r.track !== 'valley' || r.sprint)) ||
+    r.sprint !== !!opts.sprint ||
+    typeof r.assist !== 'boolean' ||
+    typeof r.splash !== 'boolean' ||
+    !r.notes ||
+    typeof r.notes.supply !== 'boolean' ||
+    !['early', 'missLeft', 'release', 'firstTurn', 'passed', 'passGate'].every((k) =>
+      Number.isFinite(r.notes[k as keyof typeof r.notes]),
+    ) ||
+    !Number.isInteger(r.notes.passed) ||
+    r.notes.passed < -1 ||
+    r.notes.passed > 2 ||
+    !Number.isInteger(r.notes.passGate) ||
+    r.notes.passGate < -1 ||
+    r.notes.passGate > 2 ||
     r.race !== opts.race ||
     r.level !== opts.level ||
     !Array.isArray(r.cars) ||
     !Number.isSafeInteger(r.ticks) ||
     r.ticks < 0 ||
+    !Number.isFinite(r.pace) ||
+    r.pace < 0 ||
+    r.pace >= 1 ||
     !Number.isInteger(r.seed) ||
     r.seed !== r.seed >>> 0
   )
     return false
+  const { checks } = courseFor(r)
   const example = newRace(opts, 0, 0)
   if (r.laps !== example.laps || r.cars.length !== example.cars.length || r.cars[0]?.finish) return false
   return r.cars.every(
@@ -442,6 +569,7 @@ export function validSave(value: unknown, opts: Options): value is Snapshot {
       counters.every((key) => Number.isInteger(c[key]) && c[key] >= 0) &&
       c.charge <= readyTicks &&
       c.gateMask <= 7 &&
+      c.chainMask <= 7 &&
       (c.chainMask & c.gateMask) === c.chainMask &&
       c.best <= 3 &&
       c.chains <= c.bellCount &&
@@ -452,4 +580,40 @@ export function validSave(value: unknown, opts: Options): value is Snapshot {
       (c.item === null || items.includes(c.item)) &&
       typeof c.triple === 'boolean',
   )
+}
+
+export function migrateRace(value: unknown) {
+  const save = value as Snapshot
+  if (save?.race?.version !== 1) return value
+  return {
+    ...save,
+    race: Object.assign({ track: 'valley', sprint: false, notes: lapNotes(), pace: 0 }, save.race),
+  }
+}
+
+export function advice(r: Race) {
+  const c = r.cars[0],
+    n = r.notes,
+    { gates } = courseFor(r)
+  const praise =
+    n.passed >= 0 && n.passGate >= 0
+      ? gates[n.passGate].name + '响了两声，你超过了' + drivers[n.passed] + '！'
+      : n.supply
+        ? '你拿到了弯道补给！'
+        : c.chainMask
+          ? '你接住了风！'
+          : c.gateMask === 7
+            ? '三扇门都响了！'
+            : c.gateMask === 5
+              ? gates[0].name + '和' + gates[2].name + '都响了！'
+              : '顺利开到了终点！'
+  const missed = gates.findIndex((_, i) => !(c.gateMask & (1 << i)) && !(i === 1 && n.supply))
+  if (missed >= 0) {
+    const dir = n.missLeft & (1 << missed) ? '右' : '左'
+    return praise + '下次在' + gates[missed].name + '往' + dir + '一点。'
+  }
+  if (n.early & c.gateMask) return '你会漂移了！下次等两片羽毛合起来再松手。'
+  if (!c.chainMask) return praise + '下次在' + gates[2].name + '弯按住漂移。'
+  const next = gates.find((_, i) => !(c.chainMask & (1 << i)))
+  return praise + (next ? '下次试试在' + next.name + '接风。' : '下次试试出弯再用风车。')
 }

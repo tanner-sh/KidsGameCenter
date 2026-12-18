@@ -6,7 +6,7 @@ import { ResourceScope } from './ResourceScope'
 import { assets } from '../sdk/assets'
 import { input } from '../sdk/input'
 import { note, speak, silence, play } from '../sdk/audio'
-import { storage, badge } from '../core/storage'
+import { storage, badge, hasBadge } from '../core/storage'
 import { roundTracker } from '../core/growth'
 import { profile, offline } from '../core/profile'
 import { setting, type Game } from '../core/registry'
@@ -132,6 +132,10 @@ export function context(game: Game, difficulty: number, launch: Launch, home: ()
     storage: storage(game, difficulty, signal),
     storageForLevel: (level: number) => storage(game, level, signal),
     achievements: {
+      has(label: string) {
+        if (signal.aborted || child !== profile.id || !game.achievements.includes(label)) return false
+        return hasBadge(label)
+      },
       emit(label: string) {
         if (!signal.aborted && game.achievements.includes(label)) badge(label)
       },

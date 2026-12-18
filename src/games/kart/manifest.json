@@ -6,38 +6,111 @@
   "bg": "#bce6ce",
   "hint": "开过风铃门，借风超车",
   "order": 4,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "engine": "three",
   "age": 4,
   "orientation": "any",
   "input": ["touch", "gamepad", "keyboard"],
   "difficulty": [1, 2],
   "offline": true,
-  "multiplayer": false,
-  "performance": { "targetFPS": 60, "fallbackFPS": 30 },
+  "multiplayer": true,
+  "performance": {
+    "targetFPS": 60,
+    "fallbackFPS": 30
+  },
   "lobby": {
     "icon": "🏎️",
     "theme": "garden",
     "action": "去开车",
     "tags": ["触控", "Xbox 手柄"],
     "modes": [
-      { "id": "practice", "name": "兜风练习", "hint": "一圈点亮三扇风铃门" },
-      { "id": "race", "name": "溪谷竞速", "hint": "和小动物一起比赛", "competitive": true }
+      {
+        "id": "practice",
+        "name": "兜风练习",
+        "hint": "一圈点亮三扇风铃门"
+      },
+      {
+        "id": "race",
+        "name": "车队竞速",
+        "hint": "和小动物一起比赛",
+        "competitive": true
+      },
+      {
+        "id": "cup",
+        "name": "三站风铃杯",
+        "hint": "三条赛道，各跑一圈",
+        "competitive": true
+      },
+      {
+        "id": "relay",
+        "name": "亲子接力",
+        "hint": "孩子先开，家长接棒"
+      }
     ]
   },
   "settings": [
-    { "key": "competition", "label": "允许溪谷竞速", "default": true },
-    { "key": "assist", "label": "轻松档弯道辅助", "default": true },
-    { "key": "splash", "label": "允许水花球干扰", "default": true },
-    { "key": "calm", "label": "低刺激模式", "default": false }
+    {
+      "key": "competition",
+      "label": "允许车队竞速和风铃杯",
+      "default": true
+    },
+    {
+      "key": "assist",
+      "label": "轻松档弯道辅助",
+      "default": true
+    },
+    {
+      "key": "splash",
+      "label": "允许水花球干扰",
+      "default": true
+    },
+    {
+      "key": "calm",
+      "label": "低刺激模式",
+      "default": false
+    }
   ],
-  "schemaVersion": 1,
-  "slots": { "practice": "json", "progress": "json", "best": "max" },
-  "slotLabels": { "practice": "练习进度", "progress": "竞速进度", "best": "单圈最多接风" },
-  "achievements": ["溪谷小车手", "三铃齐响", "乘风出弯"],
+  "schemaVersion": 2,
+  "slots": {
+    "practice": "json",
+    "progress": "json",
+    "best": "max",
+    "cup": "json",
+    "relay": "json"
+  },
+  "slotLabels": {
+    "practice": "练习进度",
+    "progress": "竞速进度",
+    "best": "单圈最多接风",
+    "cup": "风铃杯进度",
+    "relay": "亲子接力进度"
+  },
+  "achievements": [
+    "溪谷小车手",
+    "三铃齐响",
+    "乘风出弯",
+    "海湾小车手",
+    "鲸鱼车贴",
+    "海风围巾",
+    "树屋小车手",
+    "萤火车贴",
+    "星光围巾"
+  ],
   "metrics": [
-    { "key": "kart_laps", "label": "完成圈数", "unit": "圈" },
-    { "key": "kart_gates", "label": "穿门", "unit": "次" },
-    { "key": "kart_chains", "label": "接风", "unit": "次" }
+    {
+      "key": "kart_laps",
+      "label": "完成圈数",
+      "unit": "圈"
+    },
+    {
+      "key": "kart_gates",
+      "label": "穿门",
+      "unit": "次"
+    },
+    {
+      "key": "kart_chains",
+      "label": "接风",
+      "unit": "次"
+    }
   ]
 }

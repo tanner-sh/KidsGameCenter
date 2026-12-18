@@ -6,10 +6,11 @@ import { clamp } from './track.ts'
 type Pad = ReturnType<typeof createPad>
 export function controls(game: GameContext, pad: Pad, cancel: () => void, running: () => boolean) {
   const held = new Set<string>()
+  const keyboard = ref(false)
   const steer = ref(0),
     braking = ref(false),
     drift = ref(false)
-  let left: { id: number; x: number; y: number; bias: number } | undefined
+  let left: { id: number; x: number; y: number; bias: number; ticks: number } | undefined
   let right: number | undefined,
     pending = false
   function reset() {
@@ -32,6 +33,7 @@ export function controls(game: GameContext, pad: Pad, cancel: () => void, runnin
       e.preventDefault()
       if (e.repeat) return
       if (pad.state.active) pad.touch()
+      keyboard.value = true
       held.add(e.code)
       if (e.code === 'KeyX') pending = true
     },
@@ -51,13 +53,14 @@ export function controls(game: GameContext, pad: Pad, cancel: () => void, runnin
     const el = e.currentTarget as HTMLElement
     if (e.type === 'pointerdown') {
       if (e.button !== 0) return
+      keyboard.value = false
       if (el.dataset.bind === 'steer' && !left) {
         const takeover = pad.state.active
         if (takeover) pad.touch()
         const r = el.getBoundingClientRect()
         const ratio = (e.clientX - r.left) / r.width
         const bias = takeover ? 0 : ratio < 0.3 ? -1 : ratio > 0.7 ? 1 : 0
-        left = { id: e.pointerId, x: e.clientX, y: e.clientY, bias }
+        left = { id: e.pointerId, x: e.clientX, y: e.clientY, bias, ticks: 0 }
         steer.value = bias
       } else if (el.dataset.bind === 'drift' && right === undefined && !pad.state.active) {
         right = e.pointerId
@@ -88,8 +91,10 @@ export function controls(game: GameContext, pad: Pad, cancel: () => void, runnin
     const use = pending
     pending = false
     if (pad.state.active) return { ...pad.controls, gas: manual ? pad.controls.gas : 1, use }
+    // Short edge taps nudge the car. A sustained press reaches full lock in 0.2 s.
+    const pressure = left?.bias ? Math.min(1, 0.22 + 0.065 * ++left.ticks) : 1
     return {
-      steer: steer.value || Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft')),
+      steer: steer.value * pressure || Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft')),
       gas: 1,
       brake: braking.value || held.has('ArrowDown') ? 1 : 0,
       drift: drift.value || held.has('Space'),
@@ -108,6 +113,7 @@ export function controls(game: GameContext, pad: Pad, cancel: () => void, runnin
     reset,
     sample,
     steer,
+    keyboard,
     braking,
     drift,
     use: () => {

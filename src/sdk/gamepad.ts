@@ -141,7 +141,13 @@ export function createPad(scope: () => Scope, pause: () => void) {
       else hub.command?.(key)
     } else if (s === 'lobby') {
       const lobby = document.querySelector<HTMLElement>('.lobby:not([inert])')
-      if (lobby) menuAction(lobby, key, '[data-pad-game] .modes button, [data-pad-game] .tile')
+      if (lobby) {
+        const missions = '[data-pad-game] .missions button'
+        const vertical = key === 'up' || key === 'down'
+        const onMission = document.activeElement?.matches(missions)
+        const row = '[data-pad-game] .modes button, [data-pad-game] .tile'
+        menuAction(lobby, key, vertical ? row + ', ' + missions : onMission ? missions : row)
+      }
     } else if (s === 'menu') {
       const panel = document.querySelector<HTMLElement>('.game .veil')
       if (panel) menuAction(panel, key === 'pause' ? 'back' : key)

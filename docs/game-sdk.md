@@ -57,7 +57,7 @@ function complete() {
 
 存档按孩子、游戏、难度隔离。`slots` 的键仅用小写英文字母。以 best 结尾的槽使用 max 策略，用 `storage.read<number>('best')` 读取，`submitScore(n)` 提交到 best。其他槽使用 json 策略，调用 `await storage.load('progress')` 和 `await storage.save('progress', value)` 读写 IndexedDB。`slotLabels` 为已声明的槽提供展示名称。
 
-调整存档结构时提升 `schemaVersion` 并在读取前执行 `storage.migrate(name, convert)`。转换函数接收旧值和旧版本号，SDK 会保留旧值备份。跨难度访问使用 `game.storageForLevel(level)`。徽章名称需列入 `achievements`，只有已登记的名称才能通过 `game.achievements.emit(label)` 解锁。
+调整存档结构时提升 `schemaVersion` 并在读取前执行 `storage.migrate(name, convert)`。转换函数接收旧值和旧版本号，SDK 会保留旧值备份。跨难度访问使用 `game.storageForLevel(level)`。徽章名称需列入 `achievements`，只有已登记的名称才能通过 `game.achievements.emit(label)` 解锁。用 `game.achievements.has(label)` 查询当前孩子是否已获得该游戏登记的徽章。
 
 每局调用一次 `round.start()` 和一次 `round.finish(玩法名, 指标对象)`。玩法名为 1 至 32 个字符，指标必须已在 `metrics` 中声明，值为 0 至 10000000 的整数。续局可恢复 `round.start({ id, seconds })`，放弃时使用 `round.stop()`。用 `round.count(key)` 读取累计值，其中包含本机待上传记录。
 

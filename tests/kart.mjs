@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { kartSnapshot } from './kart-snapshot.mjs'
 import { player } from './player.mjs'
 
 const { page, close, click, admin, id, post, errors } = await player()
@@ -42,26 +43,7 @@ const connect = async (on, slot = 1, mapping = 'standard') => {
   )
   await frames(3)
 }
-const saved = (slot) =>
-  page.evaluate(
-    async (key) => {
-      const db = await new Promise((ok, fail) => {
-        const req = indexedDB.open('keyval-store')
-        req.onsuccess = () => ok(req.result)
-        req.onerror = fail
-      })
-      try {
-        return await new Promise((ok, fail) => {
-          const req = db.transaction('keyval').objectStore('keyval').get(key)
-          req.onsuccess = () => ok(req.result)
-          req.onerror = fail
-        })
-      } finally {
-        db.close()
-      }
-    },
-    'play-' + id + '-' + slot,
-  )
+const saved = (slot) => kartSnapshot(page, id, slot)
 const bounds = async (selector) => {
   const b = await page.locator(selector).boundingBox()
   const { width, height } = page.viewportSize()
@@ -253,7 +235,7 @@ try {
   const kid = dashboard.children.find((c) => c.id === id)
   kid.options.kart = { ...kid.options.kart, competition: false, calm: true, level: 2 }
   await post(admin, 'child', { id, rev: kid.rev, profile: kid })
-  await page.getByText('溪谷竞速', { exact: true }).waitFor({ state: 'detached' })
+  await page.getByText('车队竞速', { exact: true }).waitFor({ state: 'detached' })
   await click('去开车')
   await page.getByText(/挑战 · 1 圈/).waitFor()
   await page.getByRole('button', { name: '回到大厅', exact: true }).last().click()
@@ -261,7 +243,7 @@ try {
   const profile = (await post(admin, 'dashboard')).children.find((c) => c.id === id)
   profile.options.kart.competition = true
   await post(admin, 'child', { id, rev: profile.rev, profile })
-  await click('溪谷竞速')
+  await click('车队竞速')
   await page.setViewportSize({ width: 844, height: 390 })
   await connect(true)
   await press(0)

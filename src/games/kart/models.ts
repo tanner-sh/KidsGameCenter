@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { trackIds } from './track.ts'
+import type { Outfit } from './series.ts'
 import type { Driver } from './race.ts'
 
 export const paints = [
@@ -73,7 +75,7 @@ export function workshop() {
         positions.push(v.x, v.y, v.z)
         v.fromBufferAttribute(g.attributes.normal, i).applyNormalMatrix(normal)
         normals.push(v.x, v.y, v.z)
-        const tint = shiny ? 1 : 0.88 + 0.12 * v.y
+        const tint = shiny ? 1 : Math.max(0.62, Math.min(1.16, 0.88 + 0.075 * v.y))
         colors.push(r * tint, green * tint, b * tint)
       }
       if (g.index) for (const i of g.index.array) indices.push(base + i)
@@ -245,6 +247,12 @@ export function toy(kit: Workshop, parent: Parent, kind: Driver, number: number)
       p(head, 'ball', 0xfffdea, s * 0.217 - 0.056, 0.462, -0.558, 0.096, 0.059, 0.032)
     }
   }
+  if (number >= 3) {
+    for (const side of [-1, 1]) {
+      p(head, 'ball', scarf, side * 0.23, 0.27, 0.5, 0.17, 0.47, 0.18)
+      p(head, 'bud', cream, side * 0.23, 0.28, 0.59, 0.094)
+    }
+  }
   pack(head, true)
   const accent = group(frame, 0, kind === 1 ? 2.28 : 1.047, kind === 1 ? 0 : 0.533)
   if (kind === 0) {
@@ -262,5 +270,44 @@ export function toy(kit: Workshop, parent: Parent, kind: Driver, number: number)
         i * 0.54 - 0.29
   }
   if (kind !== 0) pack(accent, true)
-  return { base, frame, head, wheels, accent, kind }
+  const designs = trackIds.map((id, i) => {
+    const fabric = group(frame, 0, 1.44, 0)
+    const dye = [0xf6603a, 0x196fc3, 0x883fe2][i]
+    p(fabric, 'ball', dye, 0, 0, 0, 1.11, 0.33, 1.02)
+    for (const side of [-1, 1]) {
+      const ribbon = group(fabric, side * 0.4, -0.049, 0.3)
+      ribbon.rotation.y = side * 0.44
+      p(ribbon, 'soft', dye, 0, 0, 0.42, 0.23, 0.13, 1.18)
+      for (const z of [0.71, 0.86]) p(ribbon, 'box', 0xffef98, 0, 0, z, 0.24, 0.14, 0.06)
+    }
+    pack(fabric, true)
+    const sticker = group(frame)
+    for (const side of [-1, 1]) {
+      const badge = group(sticker, 0, 0.72, side * 1.24)
+      badge.rotation.y = side === 1 ? 0 : Math.PI
+      p(badge, 'ball', 0xfff3bf, 0, 0, 0, 0.65, 0.58, 0.082)
+      p(badge, 'ball', dye, 0, 0, 0.034, 0.55, 0.51, 0.074)
+      if (i === 1) {
+        p(badge, 'ball', cream, -0.04, 0, 0.086, 0.28, 0.18, 0.05)
+        p(badge, 'bud', cream, 0.116, 0.048, 0.088, 0.15, 0.094, 0.055).rotation.z = 0.66
+        p(badge, 'bud', ink, -0.108, 0.026, 0.117, 0.031)
+      } else
+        for (let j = 0; j < 5; j++) {
+          const spoke = group(badge, 0, 0, 0.09)
+          spoke.rotation.z = (j * Math.PI * 2) / 5
+          if (i === 0) p(spoke, 'ball', cream, 0, 0.111, 0, 0.114, 0.15, 0.043)
+          else p(spoke, 'cone', 0xffec80, 0, 0.081, 0, 0.146, 0.231, 0.07)
+        }
+      if (!i) p(badge, 'bud', 0xffd33c, 0, 0, 0.12, 0.14, 0.14, 0.056)
+    }
+    pack(sticker, true)
+    return { id, fabric, sticker }
+  })
+  function dress(outfit?: Outfit) {
+    for (const d of designs) {
+      d.fabric.visible = outfit?.scarf === d.id
+      d.sticker.visible = outfit?.sticker === d.id || (!outfit && number >= 3 && d.id === trackIds[kind])
+    }
+  }
+  return { base, frame, head, wheels, accent, kind, dress }
 }
