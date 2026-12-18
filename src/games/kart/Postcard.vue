@@ -19,7 +19,27 @@ defineProps<{ track: TrackId }>()
       d="M0 55L35 14 73 54 106 27 169 62 180 46V100H0Z"
       :fill="track === 'grove' ? '#7069a5' : '#58adb0'"
     />
-    <g v-if="track === 'bay'">
+    <g v-if="track === 'sky'">
+      <rect width="180" height="100" fill="#62bcf5" />
+      <circle cx="142" cy="23" r="15" fill="#ffe67c" />
+      <path
+        fill="#fffaf2"
+        d="M0 64Q10 42 27 49Q47 32 60 58Q77 49 83 72Q93 64 106 72Q116 52 132 53Q147 32 163 54Q175 46 180 54V100H0Z"
+      />
+      <path d="M-9 97 Q39 70 91 73T161 59" fill="none" stroke="#df5470" stroke-width="28" />
+      <path d="M-9 97 Q39 70 91 73T161 59" fill="none" stroke="#ffd977" stroke-width="21" />
+      <g
+        v-for="(x, i) in [50, 108]"
+        :key="x"
+        :transform="'translate(' + x + ' ' + (i ? 30 : 9) + ') scale(' + (i ? 0.57 : 1) + ')'"
+      >
+        <path fill="#90503d" d="M-6 44 H6 L5 52H-5Z" />
+        <path :fill="i ? '#8b59c4' : '#f54a62'" d="M-6 42C-38 5 -10 -2 0 -2C10 -2 38 5 6 42Z" />
+        <path fill="#fff7b7" d="M-3 42Q-17 -1 0 -2Q17 -1 3 42Z" />
+        <path d="M-20 14H20L19 21H-19Z" fill="#fdb948" />
+      </g>
+    </g>
+    <g v-else-if="track === 'bay'">
       <path fill="#159cbf" d="M0 52H180V100H0Z" />
       <path fill="#38d9d3" d="M0 72Q52 83 85 67T180 69V100H0Z" />
       <path fill="#f4bc7c" d="M0 100Q55 71 119 62L134 62Q85 75 83 100Z" />

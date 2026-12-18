@@ -1,8 +1,9 @@
 import * as T from 'three'
+import { airfield } from './airfield.ts'
 import { group, type Workshop } from './models.ts'
 import type { Course } from './track.ts'
 
-type Anchor = (root: T.Object3D, s: number, x?: number, h?: number) => T.Group
+export type Anchor = (root: T.Object3D, s: number, x?: number, h?: number) => T.Group
 
 // Keep only moving parts separate. Static miniature scenery is batched by landmark.
 export function landmarks(
@@ -27,7 +28,14 @@ export function landmarks(
     mesh.material = material
     return { flag, material }
   })
-  const animate = track.id === 'bay' ? bay() : track.id === 'grove' ? grove() : creek()
+  const animate =
+    track.id === 'sky'
+      ? airfield(kit, world, track, anchor)
+      : track.id === 'bay'
+        ? bay()
+        : track.id === 'grove'
+          ? grove()
+          : creek()
   return (t: number, tier: number, calm: boolean, turned: number) => {
     const time = calm ? 0 : t
     flags.forEach(({ flag, material }, i) => {

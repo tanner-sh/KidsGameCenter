@@ -22,7 +22,7 @@ function lap(input, opts = easy) {
   assert.ok(r.cars[0].finish)
   return r
 }
-test('three courses share continuous geometry, checkpoints, supplies and steering hints', () => {
+test('four courses share continuous geometry, checkpoints, supplies and steering hints', () => {
   for (const t of Object.values(courses)) {
     assert.deepEqual(t.at(-1), t.at(t.length - 1))
     assert.deepEqual(t.at(0), t.at(t.length))
@@ -188,7 +188,7 @@ test('relay keeps both bell counts but only the first leg goes into child statis
   assert.ok(validEvent(valid, 'relay', easy))
   assert.ok(!validEvent({ ...valid, legs }, 'relay', easy))
   assert.ok(!validEvent({ ...valid, legs: [{ ...first, track: 'grove' }] }, 'relay', easy))
-  assert.equal(new Set(Object.values(events).map((e) => e.slot)).size, 4)
+  assert.equal(new Set(Object.values(events).map((e) => e.slot)).size, 5)
 })
 test('challenge racing rewards linking gates over precise steering alone (96 grids)', () => {
   const { gates, curvature, wrap } = courses.valley

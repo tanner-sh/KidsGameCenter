@@ -272,7 +272,7 @@ export function toy(kit: Workshop, parent: Parent, kind: Driver, number: number)
   if (kind !== 0) pack(accent, true)
   const designs = trackIds.map((id, i) => {
     const fabric = group(frame, 0, 1.44, 0)
-    const dye = [0xf6603a, 0x196fc3, 0x883fe2][i]
+    const dye = [0xf6603a, 0x196fc3, 0x883fe2, 0xf1447b][i]
     p(fabric, 'ball', dye, 0, 0, 0, 1.11, 0.33, 1.02)
     for (const side of [-1, 1]) {
       const ribbon = group(fabric, side * 0.4, -0.049, 0.3)
@@ -287,7 +287,11 @@ export function toy(kit: Workshop, parent: Parent, kind: Driver, number: number)
       badge.rotation.y = side === 1 ? 0 : Math.PI
       p(badge, 'ball', 0xfff3bf, 0, 0, 0, 0.65, 0.58, 0.082)
       p(badge, 'ball', dye, 0, 0, 0.034, 0.55, 0.51, 0.074)
-      if (i === 1) {
+      if (i === 3) {
+        p(badge, 'ball', 0xffee84, 0, 0.064, 0.098, 0.29, 0.29, 0.067)
+        p(badge, 'ball', cream, 0, 0.064, 0.114, 0.116, 0.297, 0.055)
+        p(badge, 'box', cream, 0, -0.127, 0.114, 0.1, 0.068, 0.04)
+      } else if (i === 1) {
         p(badge, 'ball', cream, -0.04, 0, 0.086, 0.28, 0.18, 0.05)
         p(badge, 'bud', cream, 0.116, 0.048, 0.088, 0.15, 0.094, 0.055).rotation.z = 0.66
         p(badge, 'bud', ink, -0.108, 0.026, 0.117, 0.031)

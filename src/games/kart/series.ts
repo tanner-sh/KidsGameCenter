@@ -14,18 +14,21 @@ export const events = {
   practice: { name: '兜风练习', slot: 'practice', race: false, stages: 1 },
   race: { name: '车队竞速', slot: 'progress', race: true, stages: 1 },
   cup: { name: '三站风铃杯', slot: 'cup', race: true, stages: 3 },
+  trial: { name: '追影计时', slot: 'trial', race: false, stages: 1 },
   relay: { name: '亲子接力', slot: 'relay', race: false, stages: 2 },
 }
 export type Mode = keyof typeof events
 export const awards: Record<TrackId, string[]> = {
   valley: ['溪谷小车手', '三铃齐响', '乘风出弯'],
   bay: ['海湾小车手', '鲸鱼车贴', '海风围巾'],
+  sky: ['云端小车手', '气球车贴', '晴空围巾'],
   grove: ['树屋小车手', '萤火车贴', '星光围巾'],
 }
 export const symbols = {
   valley: ['花朵车贴', '溪谷围巾'],
   bay: ['鲸鱼车贴', '海风围巾'],
   grove: ['萤火车贴', '星光围巾'],
+  sky: ['气球车贴', '晴空围巾'],
 }
 export type Outfit = { sticker: TrackId | null; scarf: TrackId | null }
 
@@ -34,6 +37,9 @@ export function result(r: Race) {
   return {
     track: r.track,
     laps: c.lap,
+    stars: c.stars,
+    stunts: c.stunts,
+    drafts: c.drafts,
     bells: c.bellCount,
     chains: c.chains,
     best: c.best,
@@ -55,12 +61,16 @@ export function standing(legs: Leg[]) {
     .sort((a, b) => a.rank - b.rank)
 }
 export function summary(legs: Leg[]) {
-  const sum = (key: 'laps' | 'bells' | 'chains' | 'ticks') => legs.reduce((v, leg) => v + leg[key], 0)
+  const sum = (key: 'laps' | 'bells' | 'chains' | 'ticks' | 'stars' | 'stunts' | 'drafts') =>
+    legs.reduce((v, leg) => v + (leg[key] ?? 0), 0)
   return {
     kart_laps: sum('laps'),
     kart_gates: sum('bells'),
     kart_chains: sum('chains'),
     ticks: sum('ticks'),
+    stars: sum('stars'),
+    stunts: sum('stunts'),
+    drafts: sum('drafts'),
   }
 }
 export function rewards(leg: Leg) {
@@ -73,7 +83,9 @@ export function driverLabel(r: Race, id: number) {
 
 export function upgrade(value: unknown) {
   const old = value as Snapshot
-  if (old?.race?.version !== 1 || 'mode' in old) return value
+  if (![1, 2].includes(old?.race?.version)) return value
+  if ('mode' in old) return migrateRace(old)
+  if (old.race.version !== 1) return value
   return {
     mode: old.race.race ? 'race' : 'practice',
     legs: [],
@@ -89,7 +101,7 @@ export function validEvent(value: unknown, mode: Mode, opts: Options): value is 
     !Array.isArray(data.legs) ||
     data.legs.length >= events[mode].stages ||
     typeof data.waiting !== 'boolean' ||
-    !validSave(data, opts)
+    !validSave(data, { ...opts, trial: mode === 'trial' })
   )
     return false
   const { race: r, legs, waiting } = data
@@ -103,6 +115,9 @@ export function validEvent(value: unknown, mode: Mode, opts: Options): value is 
       leg.laps === 1 &&
       Number.isSafeInteger(leg.ticks) &&
       leg.ticks > 0 &&
+      validCount(leg.stars ?? 0, 12) &&
+      validCount(leg.stunts ?? 0, 3) &&
+      validCount(leg.drafts ?? 0, leg.ticks) &&
       validCount(leg.bells, 3) &&
       validCount(leg.chains, leg.bells) &&
       leg.best === leg.chains &&

@@ -14,8 +14,26 @@ function road(kit: Workshop, world: T.Group, track: Course) {
     const w = width(m),
       bridge = track.wood(m)
     const grass = id === 'grove' ? 0x39665e : 0x82c95b
-    const kerb = m % 6 < 3 ? 0xfff2cd : id === 'bay' ? 0x147e99 : id === 'grove' ? 0x965bb7 : 0xf77945
-    const dirt = bridge ? (m % 2 ? 0xe9a271 : 0xffbf89) : id === 'grove' ? 0xae87af : 0xffcf91
+    const kerb =
+      m % 6 < 3
+        ? 0xfff2cd
+        : id === 'sky'
+          ? 0xff527f
+          : id === 'bay'
+            ? 0x147e99
+            : id === 'grove'
+              ? 0x965bb7
+              : 0xf77945
+    const dirt =
+      id === 'sky'
+        ? 0x9cb6f2
+        : bridge
+          ? m % 2
+            ? 0xe9a271
+            : 0xffbf89
+          : id === 'grove'
+            ? 0xae87af
+            : 0xffcf91
     const bands = [
       [-27, -2, grass],
       [-12, -0.13, grass],
@@ -35,7 +53,11 @@ function road(kit: Workshop, world: T.Group, track: Course) {
       [12, -0.13, grass],
       [27, -2, grass],
     ]
-    if (id === 'bay') {
+    if (id === 'sky') {
+      for (const band of bands) if (band[2] === 0xe0a873) band[2] = 0x7777c9
+      bands.splice(-4, 4, [w + 0.09, 0, 0x7466c2], [w + 0.09, -0.65, 0x7466c2])
+      bands.splice(0, 3, [-w - 0.09, -0.65, 0x7466c2])
+    } else if (id === 'bay') {
       bands.splice(-3, 3, [w + 0.09, -0.5, 0x985936])
       bands.splice(0, 3, [-w - 0.09, -0.5, 0x985936])
     }
@@ -69,7 +91,8 @@ function road(kit: Workshop, world: T.Group, track: Course) {
 
 export function scenery(kit: Workshop, world: T.Group, track: Course) {
   const { at, wrap, curvature, width, gates, length, id } = track
-  const bay = id === 'bay',
+  const airport = id === 'sky',
+    bay = id === 'bay',
     dusk = id === 'grove'
   function anchor(parent: T.Object3D, s: number, offset = 0, h = 0) {
     const a = at(s, offset),
@@ -88,11 +111,11 @@ export function scenery(kit: Workshop, world: T.Group, track: Course) {
       x = Math.cos(a),
       z = Math.sin(a)
     const h = bay ? 10 + roll() * 21 : dusk ? 24 + roll() * 32 : 40 + roll() * 50
-    const peak = group(hills, x * 280, -9, z * 222)
+    const peak = group(hills, x * 280, airport ? -65 : -9, z * 222)
     p(
       peak,
       'cone',
-      dusk ? 0x5b589b : bay ? 0x99d6ba : i % 2 ? 0x70aeb8 : 0x679fc5,
+      airport ? 0xb3c9fa : dusk ? 0x5b589b : bay ? 0x99d6ba : i % 2 ? 0x70aeb8 : 0x679fc5,
       0,
       h * 0.41,
       0,
@@ -115,7 +138,17 @@ export function scenery(kit: Workshop, world: T.Group, track: Course) {
         15,
       )
   }
-  p(hills, 'box', bay ? 0x20b8ce : dusk ? 0x215355 : 0x7ec968, 0, bay ? -2.6 : -6, 0, 600, 0.1, 600)
+  p(
+    hills,
+    'box',
+    airport ? 0xb5d6fc : bay ? 0x20b8ce : dusk ? 0x215355 : 0x7ec968,
+    0,
+    airport ? -38 : bay ? -2.6 : -6,
+    0,
+    600,
+    0.1,
+    600,
+  )
   pack(hills)
   pack(sky)
   road(kit, world, track)
@@ -139,7 +172,17 @@ export function scenery(kit: Workshop, world: T.Group, track: Course) {
         const x = side * (w + 0.17)
         const rail = anchor(land, s, x)
         if (s % 4 === 0) {
-          p(rail, 'box', bay ? 0xbf6d43 : dusk ? 0x603866 : 0x915538, 0, 0.42, 0, 0.25, 1.02, 0.28)
+          p(
+            rail,
+            'box',
+            airport ? 0x7364b8 : bay ? 0xbf6d43 : dusk ? 0x603866 : 0x915538,
+            0,
+            0.42,
+            0,
+            0.25,
+            1.02,
+            0.28,
+          )
           p(rail, 'box', 0xffdeb0, 0, 0.93, 0, 0.287, 0.11, 0.31)
         }
         const next = at(s + 2, side * (width(s + 2) + 0.17)),
@@ -150,7 +193,15 @@ export function scenery(kit: Workshop, world: T.Group, track: Course) {
         p(
           slat,
           'box',
-          dusk ? 0x693872 : s % 8 < 4 ? 0xdf8046 : 0xe79755,
+          airport
+            ? s % 8 < 4
+              ? 0x565bbb
+              : 0x7271cd
+            : dusk
+              ? 0x693872
+              : s % 8 < 4
+                ? 0xdf8046
+                : 0xe79755,
           0,
           0.52,
           -len / 2,
@@ -165,6 +216,18 @@ export function scenery(kit: Workshop, world: T.Group, track: Course) {
           p(sign, 'box', 0x14695b, 0, 0, 0, 1.46, 0.96, 0.15)
           for (const k of [-1, 1])
             p(sign, 'box', 0xffee91, 0, 0.139 * k, 0.092, 0.67, 0.174, 0.08).rotation.z = k * side * 0.59
+        }
+        if (airport) {
+          if (s % 12 === 4) {
+            p(rail, 'log', 0xfef7ea, 0, 1.13, 0, 0.27, 0.41, 0.27)
+            p(rail, 'ball', s % 24 ? 0xff4868 : 0xffba18, 0, 1.47, 0, 0.45, 0.52, 0.45)
+          }
+          if (s % 8 === 0) {
+            const cloud = anchor(land, s, side * (w + 7 + roll() * 22), -5.6 - roll() * 6)
+            for (let j = -1; j <= 1; j++)
+              p(cloud, 'bud', 0xfffaff, j * 4, j === 0 ? 2 : 0, j * 2, 12, 7 + roll() * 3, 14)
+          }
+          continue
         }
         if (bay) {
           if (s % 4 === 0) {

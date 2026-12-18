@@ -1,10 +1,20 @@
 import { clamp, courseFor, trackIds, type TrackId } from './track.ts'
 
+import { powerState, validPower, advanceFestival, advanceDraft, altitude } from './festival.ts'
+import { startTrace, validTrace } from './timeTrial.ts'
+
 export type Driver = 0 | 1 | 2
 export const drivers = ['松鼠', '白兔', '刺猬'] as const
-export const items = ['纸风车', '叶伞', '水花球', '蜻蜓翼'] as const
+export const items = ['纸风车', '叶伞', '水花球', '蜻蜓翼', '星星磁铁', '泡泡汽水'] as const
 export type Item = (typeof items)[number]
-export type Controls = { steer: number; gas: number; brake: number; drift: boolean; use: boolean }
+export type Controls = {
+  steer: number
+  gas: number
+  brake: number
+  drift: boolean
+  use: boolean
+  tap?: boolean
+}
 export const cruise = { steer: 0, gas: 1, brake: 0, drift: false, use: false }
 export type Options = {
   race: boolean
@@ -13,6 +23,7 @@ export type Options = {
   splash: boolean
   track?: TrackId
   sprint?: boolean
+  trial?: boolean
 }
 export const hz = 60
 export const readyTicks = 27
@@ -57,6 +68,7 @@ function car(id: number, driver: Driver, racing: boolean) {
     immune: 0,
     warning: 0,
     targetX: 0,
+    ...powerState(),
   }
 }
 export type Car = ReturnType<typeof car>
@@ -66,7 +78,8 @@ function lapNotes() {
 export function newRace(opts: Options, driver: Driver, seed: number) {
   const count = opts.race ? (opts.level === 1 ? 4 : 6) : 1
   return {
-    version: 2,
+    version: 3,
+    trace: opts.trial ? startTrace() : null,
     track: opts.track ?? 'valley',
     race: opts.race,
     level: opts.level,
@@ -84,6 +97,12 @@ export function newRace(opts: Options, driver: Driver, seed: number) {
 }
 export type Race = ReturnType<typeof newRace>
 export type Cue =
+  | 'star'
+  | 'draft'
+  | 'lift'
+  | 'trick'
+  | 'land'
+  | 'constellation'
   | 'charge'
   | 'release'
   | 'bell'
@@ -92,6 +111,7 @@ export type Cue =
   | 'pickup'
   | 'use'
   | 'empty'
+  | 'swap'
   | 'warn'
   | 'hit'
   | 'block'
@@ -104,7 +124,8 @@ export type Cue =
 export function cancelDrift(c: Car) {
   c.charge = c.drift = 0
 }
-export const boost = (c: Car) => (c.wing ? 1.22 : c.fan ? 1.2 : c.wind ? 1.18 : c.dash ? 1.1 : 1)
+export const boost = (c: Car) =>
+  c.wing ? 1.22 : c.fan ? 1.2 : c.wind ? 1.18 : c.soda ? 1.16 : c.burst ? 1.13 : c.dash ? 1.1 : 1
 const bits = (n: number) => (n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1)
 export function place(r: Race, c = r.cars[0]) {
   return (
@@ -125,7 +146,7 @@ function random(r: Race) {
   return r.seed / 4294967296
 }
 function pickup(r: Race, c: Car) {
-  if (c.item) return
+  if (c.item && (r.version < 3 || !r.race || c.reserve)) return
   const behind = r.cars.some((v) => v.s - c.s >= 20)
   const draw = !c.pickups || !r.race ? 0 : random(r) * 100
   let item: Item =
@@ -136,10 +157,18 @@ function pickup(r: Race, c: Car) {
         : draw < (behind ? 70 : 100)
           ? '水花球'
           : '蜻蜓翼'
+  if (r.version >= 3 && r.race && c.pickups) {
+    if (draw >= 20 && draw < 40) item = '星星磁铁'
+    else if (draw >= 75 && draw < 90) item = '泡泡汽水'
+    else if (draw >= 90) item = '蜻蜓翼'
+  }
   if (!r.splash && (item === '叶伞' || item === '水花球')) item = '纸风车'
-  c.item = item
+  if (c.item) c.reserve = item
+  else {
+    c.item = item
+    c.held = 0
+  }
   c.pickups++
-  c.held = 0
 }
 export function target(r: Race, c: Car) {
   return r.cars
@@ -151,6 +180,13 @@ export function target(r: Race, c: Car) {
 }
 function useItem(r: Race, c: Car, cues: Cue[]) {
   switch (c.item) {
+    case '星星磁铁':
+      c.magnet = 600
+      break
+    case '泡泡汽水':
+      c.soda = 180
+      c.slow = 0
+      break
     case '纸风车':
       c.fan = 84
       break
@@ -163,7 +199,12 @@ function useItem(r: Race, c: Car, cues: Cue[]) {
     case '水花球': {
       const victim = target(r, c)
       if (!victim) {
-        if (!c.id) cues.push('empty')
+        if (c.reserve && c.reserve !== '水花球') {
+          c.item = c.reserve
+          c.reserve = '水花球'
+          c.held = 0
+          if (!c.id) cues.push('swap')
+        } else if (!c.id) cues.push('empty')
         return
       }
       victim.warning = 48
@@ -174,7 +215,9 @@ function useItem(r: Race, c: Car, cues: Cue[]) {
     default:
       return
   }
-  c.item = null
+  c.item = c.reserve
+  c.reserve = null
+  if (r.version >= 3) c.held = 0
   if (!c.id) cues.push('use')
 }
 export function setSplash(r: Race, allowed: boolean) {
@@ -182,6 +225,7 @@ export function setSplash(r: Race, allowed: boolean) {
   if (!allowed)
     for (const c of r.cars) {
       if (c.item === '水花球' || c.item === '叶伞') c.item = '纸风车'
+      if (c.reserve === '水花球' || c.reserve === '叶伞') c.reserve = '纸风车'
       c.warning = c.slow = c.shield = c.immune = 0
     }
 }
@@ -207,7 +251,7 @@ export function advanceChecks(r: Race, c: Car, previous: number, cues: Cue[]) {
     if (!c.id) r.notes = lapNotes()
     emit('lap')
   } else if (n === 1 || (n === 2 && c.x >= 0 && r.race)) {
-    if (!c.item) {
+    if (!c.item || (r.version >= 3 && r.race && !c.reserve)) {
       pickup(r, c)
       if (!c.id && n === 2) r.notes.supply = true
       emit('pickup')
@@ -314,10 +358,14 @@ function planDrive(r: Race, c: Car): Controls {
   const pace = lead
     ? 0.963 + 0.022 * r.pace
     : (hard ? 0.985 : 0.983 + 0.016 * r.pace) - 0.012 * mood - (hard ? 0.83 : 2.38) * Math.abs(curve)
-  return { steer: clamp(steer, -1, 1), gas: pace, brake: 0, drift, use }
+  const tap = hard && c.air === 24 && (c.id + c.lap) % 3 === 0
+  return { steer: clamp(steer, -1, 1), gas: pace, brake: 0, drift, use, tap }
 }
 
 const timers = [
+  'magnet',
+  'soda',
+  'burst',
   'recovery',
   'bump',
   'link',
@@ -335,6 +383,8 @@ function decay(c: Car, cues: Cue[]) {
   if (c.warning && !--c.warning) {
     if (Math.abs(c.targetX - c.x) > 1.65) {
       if (!c.id) cues.push('dodge')
+    } else if (c.soda) {
+      if (!c.id) cues.push('block')
     } else if (c.shield) {
       c.shield = 0
       if (!c.id) cues.push('block')
@@ -362,7 +412,7 @@ function drive(r: Race, c: Car, input: Controls, cues: Cue[]) {
   if (!c.id && r.notes.firstTurn < 0 && Math.abs(c.steer) > 0.08) r.notes.firstTurn = r.ticks
   const driftCurve = Math.abs(curve) > 0.004 ? curve : curvature(c.s + 8)
   const realBend = Math.abs(driftCurve) > 0.004
-  if (brake || c.recovery || c.speed < limit * 0.45) cancelDrift(c)
+  if (c.air || brake || c.recovery || c.speed < limit * 0.45) cancelDrift(c)
   else if (!input.drift) {
     if (c.charge >= readyTicks) {
       c.dash = 36
@@ -383,6 +433,7 @@ function drive(r: Race, c: Car, input: Controls, cues: Cue[]) {
     : limit *
       clamp(input.gas, 0, 1) *
       (easy ? 1 - Math.abs(curve) * (1.5 + 6 * clamp(1 - 5 * Math.sign(curve) * steer, 0, 1)) : 1)
+  if (c.launched && r.ticks === 0 && !brake && input.gas > 0) c.speed = limit * 0.63 * input.gas
   c.speed += brake ? -brake * dt * 27 : (desired - c.speed) * dt * (desired ? 1 : 0.55)
   c.speed = clamp(c.speed, 0, limit)
   const speed = c.speed * boost(c) * (c.slow ? 0.8 : 1)
@@ -416,6 +467,7 @@ function drive(r: Race, c: Car, input: Controls, cues: Cue[]) {
       emit('rescue')
     }
   } else c.stuck = 0
+  if (r.version >= 3) advanceFestival(r, c, previous, input, cues)
   advanceChecks(r, c, previous, cues)
 }
 
@@ -427,6 +479,8 @@ function separate(r: Race) {
       if (a.id >= b.id || a.finish || b.finish) continue
       const dz = Math.abs(wrap(a.s - b.s + length / 2) - length / 2)
       if (dz > 2.55) continue
+      if ((a.air || b.air) && Math.abs(altitude(courseFor(r), a) - altitude(courseFor(r), b)) > 1.65)
+        continue
       const gap = 1.91 * Math.sqrt(1 - (dz / 2.55) ** 2) - Math.abs(a.x - b.x)
       if (gap <= 0) continue
       const sign = a.x < b.x ? -1 : 1
@@ -452,6 +506,7 @@ function step(r: Race, input: Controls) {
   const actions = r.cars.map((c) => (c.id ? computer(r, c) : input))
   for (const c of r.cars) if (!c.finish) decay(c, cues)
   for (const c of r.cars) if (!c.finish && actions[c.id].use) useItem(r, c, cues)
+  if (r.version >= 3 && r.race) for (const c of r.cars) if (!c.finish) advanceDraft(r, c, cues)
   for (const c of r.cars) if (!c.finish) drive(r, c, actions[c.id], cues)
   separate(r)
   if (ahead.length && player.wind) {
@@ -516,7 +571,8 @@ export function validSave(value: unknown, opts: Options): value is Snapshot {
   const r = save.race
   if (
     !r ||
-    ![1, 2].includes(r.version) ||
+    ![1, 2, 3].includes(r.version) ||
+    (r.version < 3 && (r.track === 'sky' || opts.trial)) ||
     !trackIds.includes(r.track) ||
     (r.version === 1 && (r.track !== 'valley' || r.sprint)) ||
     r.sprint !== !!opts.sprint ||
@@ -547,6 +603,8 @@ export function validSave(value: unknown, opts: Options): value is Snapshot {
     return false
   const { checks } = courseFor(r)
   const example = newRace(opts, 0, 0)
+  if (opts.trial ? r.race || !r.cars[0] || !validTrace(r.trace, r.cars[0].s, r.ticks) : r.trace !== null)
+    return false
   if (r.laps !== example.laps || r.cars.length !== example.cars.length || r.cars[0]?.finish) return false
   return r.cars.every(
     (c, i) =>
@@ -567,6 +625,8 @@ export function validSave(value: unknown, opts: Options): value is Snapshot {
       c.check < checks.length &&
       inSegment(c, r, example.cars[i].s) &&
       counters.every((key) => Number.isInteger(c[key]) && c[key] >= 0) &&
+      validPower(c, r) &&
+      (c.reserve === null || items.includes(c.reserve)) &&
       c.charge <= readyTicks &&
       c.gateMask <= 7 &&
       c.chainMask <= 7 &&
@@ -584,10 +644,17 @@ export function validSave(value: unknown, opts: Options): value is Snapshot {
 
 export function migrateRace(value: unknown) {
   const save = value as Snapshot
-  if (save?.race?.version !== 1) return value
+  if (![1, 2].includes(save?.race?.version) || !Array.isArray(save.race.cars)) return value
+  const defaults =
+    save.race.version === 1 ? { track: 'valley', sprint: false, notes: lapNotes(), pace: 0 } : {}
   return {
     ...save,
-    race: Object.assign({ track: 'valley', sprint: false, notes: lapNotes(), pace: 0 }, save.race),
+    race: {
+      ...defaults,
+      ...save.race,
+      trace: null,
+      cars: save.race.cars.map((c) => ({ ...c, ...powerState() })),
+    },
   }
 }
 

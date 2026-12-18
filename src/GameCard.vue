@@ -193,6 +193,10 @@ button {
   font-size: 0.88rem;
   font-weight: 700;
 }
+.card-garden .game-tags span {
+  color: #185845;
+  background: #d1f4dc;
+}
 .missions {
   display: flex;
   gap: 5px;

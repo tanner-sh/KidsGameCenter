@@ -203,7 +203,7 @@ try {
   const profile = dashboard.children.find((p) => p.id === id)
   profile.options.kart = { ...profile.options.kart, competition: false }
   await post(admin, 'child', { id, rev: profile.rev, profile })
-  for (const name of ['车队竞速', '三站风铃杯'])
+  for (const name of ['车队竞速', '三站风铃杯', '追影计时'])
     await page.getByText(name, { exact: true }).waitFor({ state: 'detached' })
   await page.getByText('亲子接力', { exact: true }).waitFor()
   await page.context().setOffline(true)

@@ -35,15 +35,15 @@ try {
   }
   let first
   for (let i = 0; i < 12; i++) {
-    await choose((i + 1) % 3)
-    if (i === 2) first = await memory()
+    await choose((i + 1) % 4)
+    if (i === 3) first = await memory()
   }
   const end = await memory()
-  console.log('Kart after 3 and 12 course changes', first, end)
+  console.log('Kart after 4 and 12 course changes', first, end)
   assert.ok(end.Nodes < first.Nodes + 100 && end.JSEventListeners <= first.JSEventListeners + 8)
   let runningTime = 0
-  for (let n = 0; n < 3 || runningTime < duration; n++) {
-    const course = [1, 2, 0][n % 3]
+  for (let n = 0; n < 4 || runningTime < duration; n++) {
+    const course = [1, 2, 3, 0][n % 4]
     await choose(course)
     await click('出发')
     await page.waitForSelector('.kart[data-stage=drive]', { timeout: 30000 })

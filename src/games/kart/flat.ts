@@ -1,4 +1,5 @@
 import { courseFor } from './track.ts'
+import { altitude, deck } from './festival'
 import { boost, target } from './race.ts'
 import type { View } from './scene.ts'
 
@@ -15,10 +16,11 @@ export function renderRoad(canvas: HTMLCanvasElement): View {
       canvas.height = h * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     },
-    draw(r, setup, _time, _quality, calm, outfit) {
+    draw(r, setup, _time, _quality, calm, outfit, echo) {
       const track = courseFor(r)
       const { at, width, wrap, gates } = track
-      const bay = track.id === 'bay',
+      const airport = track.id === 'sky',
+        bay = track.id === 'bay',
         night = track.id === 'grove'
       const victim = r.cars[0].item === '水花球' ? target(r, r.cars[0]) : null
       const car = r.cars[0],
@@ -28,8 +30,8 @@ export function renderRoad(canvas: HTMLCanvasElement): View {
       const sky = ctx.createLinearGradient(0, 0, 0, h)
       sky.addColorStop(0, night ? '#302467' : '#6fcaff')
       sky.addColorStop(0.28, night ? '#e095ab' : '#c1f2ff')
-      sky.addColorStop(0.29, night ? '#265772' : bay ? '#1bbadd' : '#7eb954')
-      sky.addColorStop(1, night ? '#644178' : bay ? '#45dedb' : '#bbdb53')
+      sky.addColorStop(0.29, airport ? '#fefaff' : night ? '#265772' : bay ? '#1bbadd' : '#7eb954')
+      sky.addColorStop(1, airport ? '#9ccdfa' : night ? '#644178' : bay ? '#45dedb' : '#bbdb53')
       ctx.fillStyle = sky
       ctx.fillRect(0, 0, w, h)
       const scale = Math.min(h * 0.173, w * 0.094)
@@ -47,24 +49,36 @@ export function renderRoad(canvas: HTMLCanvasElement): View {
       function kart(driver: number, d: number, x: number, id = 0) {
         const [u, v, t] = point(d, x)
         ctx.save()
-        ctx.translate(u, v)
+        const driverCar = r.cars[id]
+        const lift = setup || r.version < 3 ? 0 : id === -1 ? echo!.rise : altitude(track, driverCar)
+        ctx.translate(u, v - lift * t * 0.49)
+        if (id === -1) ctx.globalAlpha = 0.53
         ctx.scale(t, t)
+        if (lift > 0 && driverCar?.air) {
+          ctx.fillStyle = '#20d4cb'
+          ctx.fillRect(-2.7, -0.93, 5.4, 0.24)
+          ctx.fillStyle = '#ffc138'
+          for (const side of [-1, 1]) ctx.fillRect(2.34 * side - 0.24, -0.93, 0.48, 0.24)
+          if (driverCar.trick) icon('✨', 1.54, -1.19, 0.98)
+        }
         ctx.fillStyle = '#39323a'
         for (const i of [-1, 1]) ctx.fillRect(i * 0.78 - 0.19, -0.56, 0.4, 0.63)
-        ctx.fillStyle = ['#ffb12e', '#457ae8', '#fc6749'][driver]
+        ctx.fillStyle = id === -1 ? '#00e7ff' : ['#ffb12e', '#457ae8', '#fc6749'][driver]
         ctx.beginPath()
         ctx.roundRect(-0.8, -0.81, 1.6, 0.79, 0.21)
         ctx.fill()
-        icon(['🐿️', '🐰', '🦔'][driver], 0, -0.52, 1.47)
+        icon(id === -1 ? '🫧' : ['🐿️', '🐰', '🦔'][driver], 0, -0.52, 1.47)
         if (!id) {
           if (outfit.scarf) {
-            ctx.fillStyle = { grove: '#9c50fc', valley: '#f66435', bay: '#2363b6' }[outfit.scarf]
+            ctx.fillStyle = { grove: '#9c50fc', valley: '#f66435', bay: '#2363b6', sky: '#f25a86' }[
+              outfit.scarf
+            ]
             ctx.fillRect(-0.63, -0.82, 1.26, 0.21)
           }
           if (outfit.sticker)
-            icon({ valley: '🌼', bay: '🐳', grove: '⭐' }[outfit.sticker], 0, -0.07, 0.55)
+            icon({ valley: '🌼', bay: '🐳', grove: '⭐', sky: '🎈' }[outfit.sticker], 0, -0.07, 0.55)
           if (car.wing) icon('🪽', 1.1, -0.62, 0.91)
-          if (car.shield) icon('☂️', 0, -1.81, 1)
+          if (car.shield || car.soda) icon('☂️', 0, -1.81, 1)
           if (!calm && boost(car) > 1) icon('💨', 0, 0.49, 0.82)
         } else if (id === victim?.id) {
           ctx.lineWidth = 0.11
@@ -83,7 +97,19 @@ export function renderRoad(canvas: HTMLCanvasElement): View {
           const [x, y, t] = point(d, side * (edge + 2))
           if (metre % 8 === 0)
             icon(
-              bay ? (metre % 32 ? '🚩' : '⛵') : night ? (metre % 16 ? '🍄' : '🌳') : '🌲',
+              airport
+                ? metre % 32
+                  ? '☁️'
+                  : '🎈'
+                : bay
+                  ? metre % 32
+                    ? '🚩'
+                    : '⛵'
+                  : night
+                    ? metre % 16
+                      ? '🍄'
+                      : '🌳'
+                    : '🌲',
               x,
               y,
               t * (bay ? 2.7 : 4.8),
@@ -95,15 +121,21 @@ export function renderRoad(canvas: HTMLCanvasElement): View {
           const [u, v] = point(d + 1, -edge + inset),
             [q] = point(d + 1, edge - inset)
           ctx.fillStyle = inset
-            ? night
-              ? '#ab8baa'
-              : track.wood(s)
-                ? metre % 2
-                  ? '#e79b61'
-                  : '#ffc585'
-                : Math.floor(s) % 2
-                  ? '#f7c889'
-                  : '#ffd291'
+            ? r.version >= 3 && deck(track, metre + 0.5)
+              ? metre % 3
+                ? '#b546c0'
+                : '#ffe372'
+              : airport
+                ? '#9cb6f2'
+                : night
+                  ? '#ab8baa'
+                  : track.wood(s)
+                    ? metre % 2
+                      ? '#e79b61'
+                      : '#ffc585'
+                    : Math.floor(s) % 2
+                      ? '#f7c889'
+                      : '#ffd291'
             : Math.floor(wrap(s) / 3) % 2
               ? '#fff9cd'
               : '#f66'
@@ -116,6 +148,16 @@ export function renderRoad(canvas: HTMLCanvasElement): View {
           ctx.fill()
         }
         const m = Math.floor(wrap(s))
+        if (r.version >= 3) {
+          for (const star of track.stars) {
+            if (m !== star.s || d < 0) continue
+            const pull = car.magnet ? Math.max(0, 1 - d / 10) : 0
+            const [x, y, t] = point(d, star.x + (car.x - star.x) * pull)
+            icon('⭐', x, y - t * 0.72, t * 1.23)
+          }
+          if (echo && echo.s - car.s > 1.65 && Math.floor(echo.s - car.s) === d)
+            kart(car.driver, d, echo.x, -1)
+        }
         for (const gate of gates) {
           if (m === gate.s) {
             for (const band of gate.bands) {

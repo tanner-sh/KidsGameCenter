@@ -26,9 +26,9 @@ defineEmits<{ close: []; choose: [id: TrackId]; wear: [key: keyof Outfit, id: Tr
         </button>
         <h3>{{ page === 'album' ? '风铃旅行册' : cup ? '三站风铃杯' : '选择赛道' }}</h3>
       </header>
-      <div class="kart-pages">
+      <div class="kart-pages" :class="{ four: !cup || page === 'album' }">
         <article
-          v-for="(id, n) in trackIds"
+          v-for="(id, n) in cup && page === 'tracks' ? trackIds.slice(0, 3) : trackIds"
           :key="id"
           :class="{
             selected: page === 'tracks' && current === id && !cup,
@@ -45,7 +45,8 @@ defineEmits<{ close: []; choose: [id: TrackId]; wear: [key: keyof Outfit, id: Tr
             <span
               ><b>{{ cup && page === 'tracks' ? n + 1 + ' · ' : '' }}{{ courses[id].name }}</b>
               <small v-if="page === 'tracks'"
-                >{{ courses[id].length }} 米 · {{ ['水车长弯', '海边追风', '林间连弯'][n] }}</small
+                >{{ courses[id].length }} 米 ·
+                {{ ['水车长弯', '海边追风', '林间连弯', '三段飞跃'][n] }}</small
               >
               <small v-else
                 ><MapPin />{{ earned.includes(awards[id][0]) ? '已点亮' : '完赛点亮' }}</small

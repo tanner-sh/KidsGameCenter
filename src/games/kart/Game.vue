@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import {
+  Wind,
+  Timer,
+  Sparkles,
+  Rocket,
+  Plane,
+  Magnet,
   Bell,
   ChevronRight,
   ChevronsRight,
@@ -61,7 +67,12 @@ import {
 } from './race'
 import Badge from './Badge.vue'
 import ItemIcon from './Item.vue'
+import { launch, draftTicks } from './festival'
+import { trialRecords } from './records'
+import { stopwatch } from './timeTrial'
+
 import './game.css'
+import './festival.css'
 
 const props = defineProps<{ paused: boolean }>()
 const game = useGame(),
@@ -74,7 +85,11 @@ const mode = (Object.hasOwn(events, game.launch.mode) ? game.launch.mode : 'prac
 const event = events[mode],
   isRace = event.race,
   cup = mode === 'cup',
-  relay = mode === 'relay'
+  relay = mode === 'relay',
+  trial = mode === 'trial'
+const records = trialRecords(game)
+const primed = ref(false)
+const competitive = isRace || trial
 const slot = (game.progressSlot = event.slot)
 const options = () => ({
   race: isRace,
@@ -82,6 +97,7 @@ const options = () => ({
   assist: game.assist,
   splash: game.flag('splash'),
   sprint: cup,
+  trial,
 })
 const pref = 'kart:' + game.playerId + ':'
 const setting = (key: string) => localStorage.getItem(pref + key)
@@ -139,7 +155,7 @@ const input = controls(
   game,
   pad,
   () => cancelDrift(r.cars[0]),
-  () => stage.value === 'drive',
+  () => stage.value === 'drive' || stage.value === 'count',
 )
 const { steer, drift, braking, keyboard } = input
 function gateTiming() {
@@ -158,6 +174,18 @@ function status() {
   const c = r.cars[0]
   return {
     course: courseFor(r),
+    festival: r.version >= 3,
+    start: r.version >= 3 && r.ticks === 0,
+    air: c.air,
+    trick: c.trick,
+    reserve: c.reserve,
+    stars: c.stars,
+    draft: c.draft,
+    magnet: c.magnet,
+    soda: c.soda,
+    echo: trial ? records.echo(r.ticks) : undefined,
+    time: trial ? stopwatch(c.finish || r.ticks) : '',
+    gap: trial ? records.compare(c.finish || r.ticks, c.s) : '',
     turnTaught: r.notes.firstTurn >= 0,
     aim: c.item === '水花球' && !!target(r, c),
     wing: c.wing > 0,
@@ -208,14 +236,26 @@ const resumeText = computed(() => {
 const promptKey = computed(() =>
   controller.active ? '按住 A' : keyboard.value ? '按住空格' : '按住漂移',
 )
+const tapKey = computed(() => (controller.active ? '按 A' : keyboard.value ? '按空格' : '点右键'))
 const useKey = computed(() => (controller.active ? '按 LB' : keyboard.value ? '按 X' : '点图标'))
 const help = computed(() => {
   const h = hud.value
-  if (h.warning) return h.item === '叶伞' ? '水花来了！快撑伞' : '水花来了！向旁边躲'
+  if (h.warning && !h.soda && !h.shield)
+    return h.item === '泡泡汽水'
+      ? '水花来了！用汽水'
+      : h.item === '叶伞'
+        ? '水花来了！快撑伞'
+        : '水花来了！向旁边躲'
   if (h.slow) return '溅到水花啦'
   if (h.recovery) return '纸鸢帮你回到赛道'
+  if (h.air)
+    return h.trick
+      ? '特技成功！'
+      : (controller.active || keyboard.value ? tapKey.value : '点特技') + '，落地加速'
   if (h.charge >= readyTicks)
     return h.hold ? '保持漂移，靠近风铃' : h.link ? '松手！' : '蓄满啦，松开加速'
+  if (notice.value && notice.value !== 'pickup' && notice.value !== '出发！') return notice.value
+  if (h.soda) return '泡泡保护中 · ' + Math.ceil(h.soda / 60) + ' 秒'
   if (h.shield) return '叶伞保护中'
   if (h.wing) return '蜻蜓翼带你过弯'
   const { gates, lesson } = track.value
@@ -225,10 +265,12 @@ const help = computed(() => {
       return controller.active ? '左摇杆转向' : keyboard.value ? '方向键转向' : '左右滑动转向'
     if (d >= lesson.aim && d < gates[0].s - 2) return '对准青色箭头'
     if (d >= lesson.select && d < gates[1].s - 2)
-      return isRace && !h.item ? '左边风铃，右边补给' : '往左，找风铃'
+      return isRace && (h.festival ? !h.reserve : !h.item) ? '左边风铃，右边补给' : '往左，找风铃'
     if (d >= lesson.drift && d < gates[2].s - 8 && !h.boost)
       return (track.value.turn < 0 ? '左转' : '右转') + promptKey.value
   }
+  if (!notice.value && h.draft >= 12) return '跟住前车，借风加速'
+  if (notice.value === 'pickup' && h.reserve) return '备用道具 · ' + h.reserve
   if (notice.value === 'pickup' && h.item) return itemHints[h.item] + ' · ' + useKey.value
   if (notice.value === 'pickup') return ''
   return notice.value
@@ -310,6 +352,7 @@ function countdown() {
   stopSong()
   silence()
   stage.value = 'count'
+  primed.value = false
   phase.value = 3
   remaining = 180
   input.reset()
@@ -317,7 +360,7 @@ function countdown() {
   marimba(392)
 }
 function start(resume = false) {
-  if (!game.active || stage.value === 'protected' || (isRace && !game.competition)) return
+  if (!game.active || stage.value === 'protected' || (competitive && !game.competition)) return
   if (saved.value && !resume) {
     stage.value = 'discard'
     focusDefault()
@@ -328,6 +371,7 @@ function start(resume = false) {
   legs.value = prev?.legs ?? []
   driver.value = r.cars[0].driver
   if (!cup) selected.value = r.track
+  if (trial) records.start(r.track)
   localStorage.setItem(pref + 'manual', manual.value ? 'yes' : 'no')
   localStorage.setItem(pref + 'driver', String(driver.value))
   if (!cup) localStorage.setItem(pref + 'track', r.track)
@@ -356,25 +400,35 @@ function begin() {
   input.reset()
   spoken = releaseHint = fanHint = false
   marimba(784, 0.34)
-  show('出发！', 55)
+  if (primed.value && launch(r)) {
+    show('起步冲刺！', 65)
+    whoosh()
+  } else show('出发！', 55)
   void save()
 }
 function finish() {
   if (!run) return
   input.reset()
   const leg = result(r)
-  suggestion.value = advice(r)
+  suggestion.value = trial && r.trace ? records.finish(r.track, r.trace) : advice(r)
   const parent = relay && legs.value.length === 1
   legs.value = [...legs.value, leg]
   hud.value = status()
   song(leg)
   newPrize.value = ''
   if (!parent) {
-    const unlocked = rewards(leg).filter((label) => !game.achievements.has(label))
+    const gifts = rewards(leg)
+    if (leg.stars >= 9 * leg.laps) gifts.push('星星收藏家')
+    if (leg.stunts) gifts.push('空中小飞侠')
+    if (leg.drafts) gifts.push('追风高手')
+    const unlocked = gifts.filter((label) => !game.achievements.has(label))
     unlocked.forEach(game.achievements.emit)
     if (unlocked.length) {
       refreshBook()
-      newPrize.value = '新收获 · ' + unlocked.join('、')
+      newPrize.value =
+        '新收获 · ' +
+        unlocked.slice(0, 2).join('、') +
+        (unlocked.length > 2 ? ' 等 ' + unlocked.length + ' 项' : '')
     }
     if (leg.best > best.value) {
       record.value = true
@@ -391,14 +445,22 @@ function finish() {
   } else {
     run = false
     stage.value = 'result'
-    const { kart_laps, kart_gates, kart_chains } = summary(relay ? legs.value.slice(0, 1) : legs.value)
-    game.round.finish(event.name, { kart_laps, kart_gates, kart_chains })
+    const { kart_laps, kart_gates, kart_chains, stars, stunts } = summary(
+      relay ? legs.value.slice(0, 1) : legs.value,
+    )
+    game.round.finish(event.name, {
+      kart_laps,
+      kart_gates,
+      kart_chains,
+      kart_stars: stars,
+      kart_tricks: stunts,
+    })
     void game.storage.save(slot, null)
   }
   focusDefault()
 }
 function nextStage() {
-  if (game.active && stage.value === 'between' && (!isRace || game.competition)) countdown()
+  if (game.active && stage.value === 'between' && (!competitive || game.competition)) countdown()
 }
 let until = 0
 function show(message: string, ticks = 75) {
@@ -406,6 +468,8 @@ function show(message: string, ticks = 75) {
   until = r.ticks + ticks
 }
 const itemHints = {
+  星星磁铁: '磁铁吸星星',
+  泡泡汽水: '泡泡护航加速',
   纸风车: '纸风车加速',
   水花球: '水花球瞄准前车',
   叶伞: '叶伞挡水花',
@@ -414,6 +478,27 @@ const itemHints = {
 function cue(name: Cue) {
   const c = r.cars[0]
   switch (name) {
+    case 'star':
+      chime(c.stars % 3 === 1 ? 784 : 988, 0.23)
+      break
+    case 'constellation':
+      chime(1175, 0.37)
+      chime(1568, 0.25, 0.1, 0.09)
+      show('三颗星，加速！', 43)
+      break
+    case 'lift':
+      whoosh(330, 790, 0.45, 0.035)
+      break
+    case 'trick':
+      chime(1046, 0.37)
+      chime(1318, 0.27, 0.1, 0.12)
+      break
+    case 'land':
+    case 'draft':
+      show(name === 'land' ? '漂亮落地！' : '跟车加速！', 54)
+      whoosh()
+      if (!game.calm) pad.vibrate(58)
+      break
     case 'save':
       save()
       break
@@ -447,7 +532,11 @@ function cue(name: Cue) {
       break
     case 'use':
       whoosh(470, 1530, 0.38)
-      show('道具发动！', 44)
+      show(c.magnet === 600 ? '磁铁吸星星！' : c.soda === 180 ? '泡泡护航！' : '道具发动！', 44)
+      break
+    case 'swap':
+      show('没有目标，换用' + c.item)
+      woodClick()
       break
     case 'empty':
       show('靠近前车再发射')
@@ -459,7 +548,7 @@ function cue(name: Cue) {
       show('躲开了！')
       break
     case 'block':
-      show('叶伞挡住了！')
+      show(c.soda ? '泡泡挡住了！' : '叶伞挡住了！')
       chime(650)
       break
     case 'bump':
@@ -482,6 +571,11 @@ function step() {
   if (!game.active) return
   if (stage.value === 'count') {
     if (controller.waiting) return
+    const { tap } = input.sample(manual.value)
+    if (tap && phase.value === 1 && r.version >= 3 && r.ticks === 0 && !primed.value) {
+      primed.value = true
+      chime(880, 0.29)
+    }
     if (--remaining === 0) begin()
     else if (remaining % 60 === 0) {
       phase.value = remaining / 60
@@ -533,8 +627,16 @@ function draw(dt: number) {
     stage.value === 'discard' ||
     stage.value === 'between' ||
     stage.value === 'protected'
-  view.draw(r, setup, time, game.performance.tier, game.calm, outfit.value)
   if (!setup) hud.value = status()
+  view.draw(
+    r,
+    setup,
+    time,
+    game.performance.tier,
+    game.calm,
+    outfit.value,
+    !setup ? hud.value.echo : undefined,
+  )
 }
 function backup() {
   fallback.value = true
@@ -590,6 +692,7 @@ onMounted(() => {
     (async () => {
       refreshBook()
       try {
+        if (trial) await records.load()
         await game.storage.migrate(slot, upgrade)
         const data = upgrade(await game.storage.load(slot))
         if (signal.aborted) return
@@ -612,14 +715,15 @@ onMounted(() => {
     if (!game.active) return
     if (book.value) menuAction(root.value!.querySelector<HTMLElement>('.kart-book')!, key)
     else if (stage.value === 'drive' || stage.value === 'count') {
+      if (key === 'confirm') input.tap()
       if (key === 'use') input.use()
       if (key === 'back') pad.pause()
     } else if (stage.value === 'garage' && (key === 'left' || key === 'right')) {
-      const delta = key === 'right' ? 1 : 2
+      const delta = key === 'right' ? 1 : -1
       if (document.activeElement?.matches('.kart-route') && !cup) {
-        choose(trackIds[(trackIds.indexOf(selected.value) + delta) % 3])
+        choose(trackIds[(trackIds.indexOf(selected.value) + delta + trackIds.length) % trackIds.length])
         void nextTick(() => root.value?.querySelector<HTMLElement>('.kart-route')?.focus())
-      } else garage(((driver.value + delta) % 3) as Driver)
+      } else garage(((driver.value + delta + 3) % 3) as Driver)
     } else if (key === 'back' && stage.value !== 'discard') game.home()
     else menuAction(root.value!, key)
   }
@@ -642,6 +746,8 @@ onMounted(() => {
     :data-track="track.id"
     :data-mode="mode"
     :data-leg="legs.length"
+    :data-flying="hud.air > 0"
+    :data-stars="hud.stars"
     :data-calm="game.calm"
     :data-stage="stage"
     :data-distance="hud.distance"
@@ -714,7 +820,12 @@ onMounted(() => {
         </div>
         <small class="kart-padhint">{{ padLabel }}</small>
       </div>
-      <div class="kart-name">{{ drivers[driver] }} · {{ ['向日葵号', '蓝莓号', '红枫号'][driver] }}</div>
+      <div class="kart-name">
+        <template v-if="trial"><Timer />{{ records.previous(selected) }}</template
+        ><template v-else
+          >{{ drivers[driver] }} · {{ ['向日葵号', '蓝莓号', '红枫号'][driver] }}</template
+        >
+      </div>
     </div>
     <div v-else-if="stage === 'discard'" class="kart-shade">
       <div class="kart-card">
@@ -741,6 +852,7 @@ onMounted(() => {
           <template v-else-if="relay">{{
             stage === 'between' ? '孩子完成啦！换家长' : '接力完成啦！'
           }}</template>
+          <template v-else-if="trial">{{ hud.time }}</template>
           <template v-else>{{ isRace ? '第 ' + hud.place + ' 名' : '顺利完赛！' }}</template>
         </div>
         <div class="kart-stats">
@@ -751,7 +863,10 @@ onMounted(() => {
           <div>
             <b>{{ totals.kart_chains }} 次</b>接风
           </div>
-          <div>
+          <div v-if="trial">
+            <b>{{ totals.stars }} / 12</b>星星
+          </div>
+          <div v-else>
             <b>{{ (totals.ticks / 60).toFixed(1) }} 秒</b>用时
           </div>
         </div>
@@ -776,8 +891,16 @@ onMounted(() => {
             }}{{ last.marks & (1 << i) ? '接风' : last.gates & (1 << i) ? '穿门' : '错过' }}
           </span>
         </div>
+        <div v-if="hud.festival && !cup && !relay" class="kart-feats">
+          <span v-if="!trial"><Star /> {{ totals.stars }} 颗</span
+          ><span><Plane /> {{ totals.stunts }} 次特技</span>
+          <span v-if="isRace"><Wind /> {{ totals.drafts }} 次借风</span>
+          <span v-if="trial"><Timer />{{ records.previous(track.id) }}</span>
+        </div>
         <p v-if="newPrize" class="kart-prize"><Star />{{ newPrize }}</p>
-        <p v-else-if="!cup && !relay">{{ record ? '刷新纪录！ ' : '' }}单圈最多接风 {{ best }} 次</p>
+        <p v-else-if="!cup && !relay && !trial">
+          {{ record ? '刷新纪录！ ' : '' }}单圈最多接风 {{ best }} 次
+        </p>
         <small>{{
           relay
             ? '孩子先开，家长接棒。个人纪录只算孩子的一圈。'
@@ -795,7 +918,17 @@ onMounted(() => {
         </template>
         <template v-else>
           <button data-pad data-default class="kart-go" @click="start()">
-            <RotateCcw />{{ cup ? '再跑三站' : relay ? '再接力一次' : isRace ? '再赛一场' : '再跑一圈' }}
+            <RotateCcw />{{
+              cup
+                ? '再跑三站'
+                : relay
+                  ? '再接力一次'
+                  : trial
+                    ? '再追一次'
+                    : isRace
+                      ? '再赛一场'
+                      : '再跑一圈'
+            }}
           </button>
           <div class="kart-links">
             <button data-pad @click="garage(driver)">换车</button>
@@ -810,6 +943,7 @@ onMounted(() => {
         <strong v-if="isRace"
           ><b>{{ hud.place }}</b> 名</strong
         >
+        <strong v-else-if="trial" class="kart-clock">{{ hud.time }}</strong>
         <strong v-else class="kart-bells" aria-label="风铃门">
           <Bell
             v-for="(_, i) in track.gates"
@@ -817,7 +951,8 @@ onMounted(() => {
             :class="{ lit: hud.gates & (1 << i), linked: hud.marks & (1 << i) }"
           />
         </strong>
-        <span
+        <span v-if="trial" class="kart-comparison">{{ hud.gap }}</span>
+        <span v-else
           ><Flag />
           {{
             cup
@@ -837,8 +972,23 @@ onMounted(() => {
         />
         <b>{{ hud.speed }}</b> km/h
       </div>
+      <div class="kart-collection" v-if="hud.festival">
+        <Star /><b :key="hud.stars" :class="{ gained: hud.stars && !game.calm }">{{ hud.stars }}</b>
+        <i v-for="n in 3" :key="n" :class="{ lit: n <= hud.stars % 3 }" />
+        <template v-if="hud.magnet"><Magnet />{{ Math.ceil(hud.magnet / 60) }}</template>
+      </div>
+      <div v-if="hud.draft" class="kart-draft">
+        <Wind /><b :style="{ width: (hud.draft / draftTicks) * 100 + '%' }" />
+      </div>
       <div class="kart-meter">
-        <i :style="{ width: hud.progress * 100 + '%' }" /><b
+        <i :style="{ width: hud.progress * 100 + '%' }" />
+        <span
+          v-if="hud.echo"
+          class="kart-echo"
+          :style="{ left: (hud.echo.s / track.length) * 100 + '%' }"
+          aria-label="个人最佳进度"
+        />
+        <b
           v-for="(g, i) of track.gates"
           :key="i"
           :class="{ lit: hud.gates & (1 << i) }"
@@ -847,6 +997,13 @@ onMounted(() => {
       </div>
       <div v-if="stage === 'count'" class="kart-count" :class="{ wait: controller.waiting }">
         {{ controller.waiting ? '请松开按键和摇杆' : phase }}
+        <small v-if="hud.start && !controller.waiting" :class="{ primed }"
+          ><Rocket />{{
+            primed
+              ? '冲刺就绪！'
+              : (phase === 1 ? '现在' : '看到 1 ') + (controller.active || keyboard ? tapKey : '点冲刺')
+          }}</small
+        >
       </div>
       <div
         v-else-if="help"
@@ -906,23 +1063,43 @@ onMounted(() => {
         @click="input.use"
       >
         <ItemIcon :item="hud.item" />
+        <span v-if="hud.reserve" class="kart-pocket" :aria-label="'备用' + hud.reserve"
+          ><ItemIcon :item="hud.reserve"
+        /></span>
         <small v-if="controller.active || keyboard">{{ controller.active ? 'LB' : 'X' }}</small>
       </button>
       <button
         v-if="!controller.active"
         class="kart-drift"
-        :class="{ holding: drift, ready: !hud.hold && hud.charge >= readyTicks }"
+        :class="{
+          holding: drift,
+          ready: !hud.hold && hud.charge >= readyTicks,
+          fly: hud.air,
+          now: stage === 'count' && phase === 1 && hud.start,
+        }"
         data-bind="drift"
         v-on="input.events"
-        aria-label="按住漂移"
+        :aria-label="stage === 'count' && hud.start ? '起步冲刺' : hud.air ? '空中特技' : '按住漂移'"
       >
-        <svg viewBox="0 0 56 32">
+        <Rocket v-if="stage === 'count' && hud.start" /><Sparkles v-else-if="hud.air" />
+        <svg v-else viewBox="0 0 56 32">
           <path d="M7 28C7 10 19 9 46 9M18 28C18 20 22 19 32 19M39 2L48 9L39 16" />
         </svg>
-        {{ hud.hold ? '按住' : hud.charge >= readyTicks ? '松手' : '漂移' }}
+        {{
+          stage === 'count' && hud.start
+            ? '冲刺'
+            : hud.air
+              ? '特技'
+              : hud.hold
+                ? '按住'
+                : hud.charge >= readyTicks
+                  ? '松手'
+                  : '漂移'
+        }}
       </button>
       <div v-else class="kart-padkeys">
-        <span><b>A</b> 漂移</span><span>LT 刹车{{ manual ? ' · RT 油门' : '' }}</span>
+        <span><b>A</b> {{ stage === 'count' && hud.start ? '冲刺' : hud.air ? '特技' : '漂移' }}</span
+        ><span>LT 刹车{{ manual ? ' · RT 油门' : '' }}</span>
       </div>
     </template>
     <TravelBook

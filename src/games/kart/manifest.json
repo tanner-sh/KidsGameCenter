@@ -4,14 +4,21 @@
   "name": "风铃小车队",
   "category": "动动手",
   "bg": "#bce6ce",
-  "hint": "开过风铃门，借风超车",
+  "hint": "乘风飞跃，摘星竞速",
   "order": 4,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "engine": "three",
   "age": 4,
   "orientation": "any",
-  "input": ["touch", "gamepad", "keyboard"],
-  "difficulty": [1, 2],
+  "input": [
+    "touch",
+    "gamepad",
+    "keyboard"
+  ],
+  "difficulty": [
+    1,
+    2
+  ],
   "offline": true,
   "multiplayer": true,
   "performance": {
@@ -22,12 +29,15 @@
     "icon": "🏎️",
     "theme": "garden",
     "action": "去开车",
-    "tags": ["触控", "Xbox 手柄"],
+    "tags": [
+      "触控",
+      "Xbox 手柄"
+    ],
     "modes": [
       {
         "id": "practice",
         "name": "兜风练习",
-        "hint": "一圈点亮三扇风铃门"
+        "hint": "跳台摘星，点亮三扇风铃门"
       },
       {
         "id": "race",
@@ -45,13 +55,19 @@
         "id": "relay",
         "name": "亲子接力",
         "hint": "孩子先开，家长接棒"
+      },
+      {
+        "id": "trial",
+        "name": "追影计时",
+        "hint": "和自己最快的一圈比赛",
+        "competitive": true
       }
     ]
   },
   "settings": [
     {
       "key": "competition",
-      "label": "允许车队竞速和风铃杯",
+      "label": "允许车队竞速、风铃杯和追影计时",
       "default": true
     },
     {
@@ -70,20 +86,30 @@
       "default": false
     }
   ],
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "slots": {
     "practice": "json",
     "progress": "json",
     "best": "max",
     "cup": "json",
-    "relay": "json"
+    "relay": "json",
+    "trial": "json",
+    "echovalley": "json",
+    "echobay": "json",
+    "echogrove": "json",
+    "echosky": "json"
   },
   "slotLabels": {
     "practice": "练习进度",
     "progress": "竞速进度",
     "best": "单圈最多接风",
     "cup": "风铃杯进度",
-    "relay": "亲子接力进度"
+    "relay": "亲子接力进度",
+    "trial": "计时赛进度",
+    "echovalley": "溪谷最佳影子",
+    "echobay": "海湾最佳影子",
+    "echogrove": "树屋最佳影子",
+    "echosky": "空港最佳影子"
   },
   "achievements": [
     "溪谷小车手",
@@ -94,7 +120,14 @@
     "海风围巾",
     "树屋小车手",
     "萤火车贴",
-    "星光围巾"
+    "星光围巾",
+    "云端小车手",
+    "气球车贴",
+    "晴空围巾",
+    "星星收藏家",
+    "空中小飞侠",
+    "追风高手",
+    "超越昨天"
   ],
   "metrics": [
     {
@@ -110,6 +143,16 @@
     {
       "key": "kart_chains",
       "label": "接风",
+      "unit": "次"
+    },
+    {
+      "key": "kart_stars",
+      "label": "收集星星",
+      "unit": "颗"
+    },
+    {
+      "key": "kart_tricks",
+      "label": "空中特技",
       "unit": "次"
     }
   ]

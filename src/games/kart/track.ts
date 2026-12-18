@@ -1,4 +1,4 @@
-export const trackIds = ['valley', 'bay', 'grove'] as const
+export const trackIds = ['valley', 'bay', 'grove', 'sky'] as const
 export type TrackId = (typeof trackIds)[number]
 export const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(x, hi))
 type Route = {
@@ -12,10 +12,20 @@ type Route = {
   preview: number
   center: [number, number]
   turn: number
+  ramps: number[]
+  // Each entry starts a line of three stars, with one lateral offset per star.
+  rows: [number, number, number, number][]
 }
 const routes: Record<TrackId, Route> = {
   valley: {
     name: '松果溪谷',
+    ramps: [49, 484],
+    rows: [
+      [23, 0, 0, 0],
+      [142, -1, -2, -3],
+      [310, 1, 2, 3],
+      [651, 0, 0, 0],
+    ],
     length: 720,
     lines: [220, 280, 400, 600],
     places: ['水车', '松林', '花田'],
@@ -38,6 +48,13 @@ const routes: Record<TrackId, Route> = {
   },
   bay: {
     name: '风筝海湾',
+    ramps: [62, 466],
+    rows: [
+      [24, 0, 0, 0],
+      [107, 1, 2, 3],
+      [287, -3, -2, -1],
+      [625, 0, 0, 0],
+    ],
     length: 680,
     lines: [170, 240, 380, 570],
     places: ['白帆', '栈桥', '灯塔'],
@@ -57,6 +74,13 @@ const routes: Record<TrackId, Route> = {
   },
   grove: {
     name: '萤火树屋',
+    ramps: [65, 445],
+    rows: [
+      [24, 0, 0, 0],
+      [202, 3, 2, 1],
+      [513, -1, -2, -3],
+      [595, 0, 0, 0],
+    ],
     length: 760,
     lines: [156, 250, 365, 700],
     places: ['蘑菇', '树洞', '萤火'],
@@ -76,6 +100,32 @@ const routes: Record<TrackId, Route> = {
       [-85, -22, -133, -78, -148, -30],
       [-166, 28, -91, -5, -76, 38],
       [-61, 81, -5, 72, 24, 72],
+    ],
+  },
+  sky: {
+    name: '云朵空港',
+    length: 800,
+    lines: [185, 262, 466, 703],
+    places: ['云帆', '风塔', '飞船'],
+    start: [16, 94],
+    center: [0, 0],
+    bridges: [],
+    preview: 212,
+    turn: -1,
+    ramps: [74, 315, 536],
+    rows: [
+      [31, 0, 0, 0],
+      [226, 1, 2, 3],
+      [395, -1, -2, -3],
+      [619, 0, 0, 0],
+    ],
+    bends: [
+      [54, 94, 91, 94, 117, 71],
+      [162, 31, 155, -40, 102, -69],
+      [56, -94, 43, -29, -12, -50],
+      [-57, -67, -99, -126, -142, -66],
+      [-169, -26, -121, -7, -128, 35],
+      [-140, 113, -37, 94, 16, 94],
     ],
   },
 }
@@ -105,10 +155,12 @@ function buildPath(id: TrackId, wrap: (s: number) => number) {
       b = samples[i],
       f = (m / k - a.s) / (b.s - a.s)
     const y =
-      id !== 'valley'
-        ? (id === 'bay' ? 0.6 : 2.4) * Math.sin((m * Math.PI * 4) / length)
-        : 1.2 * Math.sin((2 * Math.PI * m) / length) +
-          3.4 * (1 + Math.cos(Math.PI * clamp((m - 442) / 144, -1, 1)))
+      id === 'sky'
+        ? 4.2 * Math.sin((m * Math.PI * 4) / length) + 1.45 * Math.sin((m * Math.PI * 8) / length)
+        : id !== 'valley'
+          ? (id === 'bay' ? 0.6 : 2.4) * Math.sin((m * Math.PI * 4) / length)
+          : 1.2 * Math.sin((2 * Math.PI * m) / length) +
+            3.4 * (1 + Math.cos(Math.PI * clamp((m - 442) / 144, -1, 1)))
     points.push({
       x: k * (a.x + f * (b.x - a.x) - center[0]),
       z: k * (a.z + f * (b.z - a.z) - center[1]),
@@ -192,6 +244,8 @@ function createCourse(id: TrackId, legacy = false) {
   const wood = (s: number) =>
     id === 'bay' || bridges.some(([from, to]) => wrap(s) > from && wrap(s) < to)
   const lesson = { aim: a - 40, select: b - 42, drift: c - 40 }
+  const ramps = routes[id].ramps
+  const stars = routes[id].rows.flatMap(([s, ...xs]) => xs.map((x, i) => ({ s: s + 6 * i, x })))
   const houses =
     id === 'grove'
       ? Array.from({ length: 12 }, (_, i) => {
@@ -204,6 +258,8 @@ function createCourse(id: TrackId, legacy = false) {
     name,
     length,
     checks,
+    stars,
+    ramps,
     houses,
     gates,
     supplies,
@@ -222,6 +278,7 @@ export const courses = {
   valley: createCourse('valley'),
   bay: createCourse('bay'),
   grove: createCourse('grove'),
+  sky: createCourse('sky'),
 }
 const original = createCourse('valley', true)
 export const courseFor = (race: { track: TrackId; version: number }) =>

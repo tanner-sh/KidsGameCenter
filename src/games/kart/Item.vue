@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Gift, Droplets, Leaf, Feather } from '@lucide/vue'
+import { Gift, Droplets, Leaf, Feather, Magnet, Bubbles } from '@lucide/vue'
 import type { Item } from './race'
 defineProps<{ item: Item | null }>()
 </script>
@@ -15,5 +15,7 @@ defineProps<{ item: Item | null }>()
   <Leaf v-else-if="item === '叶伞'" color="#068358" fill="#bde979" />
   <Droplets v-else-if="item === '水花球'" color="#1c73b4" fill="#74e6ff" />
   <Feather v-else-if="item === '蜻蜓翼'" color="#8656be" fill="#e6c7fb" />
+  <Magnet v-else-if="item === '星星磁铁'" color="#d13950" fill="#ffcf69" />
+  <Bubbles v-else-if="item === '泡泡汽水'" color="#1672b3" fill="#6df5ff" />
   <Gift v-else />
 </template>

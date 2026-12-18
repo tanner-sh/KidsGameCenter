@@ -12,10 +12,12 @@ export function controls(game: GameContext, pad: Pad, cancel: () => void, runnin
     drift = ref(false)
   let left: { id: number; x: number; y: number; bias: number; ticks: number } | undefined
   let right: number | undefined,
-    pending = false
+    pending = false,
+    tapped = false
   function reset() {
     left = undefined
     right = undefined
+    tapped = false
     pending = false
     steer.value = 0
     drift.value = braking.value = false
@@ -36,6 +38,7 @@ export function controls(game: GameContext, pad: Pad, cancel: () => void, runnin
       keyboard.value = true
       held.add(e.code)
       if (e.code === 'KeyX') pending = true
+      if (e.code === 'Space') tapped = true
     },
     { signal: game.signal },
   )
@@ -65,6 +68,7 @@ export function controls(game: GameContext, pad: Pad, cancel: () => void, runnin
       } else if (el.dataset.bind === 'drift' && right === undefined && !pad.state.active) {
         right = e.pointerId
         drift.value = true
+        tapped = true
       } else return
       el.setPointerCapture(e.pointerId)
     } else if (e.type === 'pointermove') {
@@ -83,14 +87,19 @@ export function controls(game: GameContext, pad: Pad, cancel: () => void, runnin
       if (e.pointerId === right) {
         right = undefined
         drift.value = false
-        if (e.type !== 'pointerup') cancel()
+        if (e.type !== 'pointerup') {
+          tapped = false
+          cancel()
+        }
       }
     }
   }
   function sample(manual: boolean) {
-    const use = pending
+    const use = pending,
+      tap = tapped
+    tapped = false
     pending = false
-    if (pad.state.active) return { ...pad.controls, gas: manual ? pad.controls.gas : 1, use }
+    if (pad.state.active) return { ...pad.controls, gas: manual ? pad.controls.gas : 1, use, tap }
     // Short edge taps nudge the car. A sustained press reaches full lock in 0.2 s.
     const pressure = left?.bias ? Math.min(1, 0.22 + 0.065 * ++left.ticks) : 1
     return {
@@ -99,6 +108,7 @@ export function controls(game: GameContext, pad: Pad, cancel: () => void, runnin
       brake: braking.value || held.has('ArrowDown') ? 1 : 0,
       drift: drift.value || held.has('Space'),
       use,
+      tap,
     }
   }
   const events = {
@@ -112,6 +122,9 @@ export function controls(game: GameContext, pad: Pad, cancel: () => void, runnin
     events,
     reset,
     sample,
+    tap: () => {
+      tapped = true
+    },
     steer,
     keyboard,
     braking,
