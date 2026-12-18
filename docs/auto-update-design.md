@@ -133,13 +133,13 @@
 
 ## 8. Docker 发布和恢复
 
-在干净的 main 分支确认 `npm run check` 通过，提交并推送后执行。下列命令沿用项目默认镜像名。已有容器时先保留上一版镜像，方便快速恢复。
+在干净的 main 分支同步发布标签，确认要发布的更改已提交。按[版本规范](versioning.md)检查和构建。下列命令沿用项目默认镜像名。已有容器时先保留上一版镜像，方便快速恢复。
 
 ```sh
 old_image=$(docker inspect "$(docker compose ps -q forest)" --format '{{.Image}}')
 docker image tag "$old_image" kidsgamecenter-forest:previous
 commit=$(git rev-parse HEAD)
-docker compose build --build-arg GIT_COMMIT="$commit" forest
+npm run release:build
 ```
 
 **仅从旧 Workbox 版本首次过渡时**，在旧容器仍运行、新镜像已经构建好时执行 `bash scripts/archive-legacy.sh`。脚本把旧版公开的哈希资源归档到独立的 `forest_releases` 卷。后续发布由服务自己归档。家庭数据一直存放在 `forest_data`。
@@ -150,6 +150,8 @@ docker compose build --build-arg GIT_COMMIT="$commit" forest
 docker compose up -d --no-deps --no-build --wait forest
 node scripts/verify-deployment.mjs http://127.0.0.1:8080 "$commit"
 ```
+
+正式上线后运行 `npm run release:tag -- http://127.0.0.1:8080 --write`，按实际地址替换示例，验证成功后保留本地发布标签。按[标签说明](versioning.md)核对并同步标签。
 
 校验脚本只请求公开入口、发布接口、Worker、清单和静态资源，核对提交、响应头、字节数和 SHA-256。容器重启沿用镜像内的发布标识。构建新镜像时即使游戏版本号没改也会生成新标识。
 

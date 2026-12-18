@@ -37,11 +37,15 @@ async function network(path: string, background = false) {
   if (!response.ok || response.status !== 200) throw Error('下载失败，请联网重试')
   return response
 }
-export async function fetchManifest(r: Release) {
+export async function readManifest(r: Release) {
   const body = await (await network(r.manifest)).arrayBuffer()
   if ((await digest(body)) !== r.hash) throw Error('版本清单校验失败')
   const data: Manifest = JSON.parse(new TextDecoder().decode(body))
   validateManifest(data, r)
+  return data
+}
+export async function fetchManifest(r: Release) {
+  const data = await readManifest(r)
   await set('build:' + r.id, data, store)
   cached.set(r.id, data)
   return data

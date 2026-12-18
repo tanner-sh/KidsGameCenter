@@ -31,6 +31,8 @@ try {
     'tsconfig.json',
     'index.html',
     'package.json',
+    'package-lock.json',
+    'CHANGELOG.md',
     'dist',
   ]) {
     cpSync(path, join(work, path), { recursive: true })
@@ -45,6 +47,8 @@ try {
   }
   renameSync('dist', 'A')
   execFileSync(process.execPath, ['scripts/new-game.mjs', 'star-tap', '星光试飞'])
+  execFileSync(process.execPath, ['scripts/version.mjs', 'game', 'fish', 'patch', '测试版捕鱼更新'])
+  execFileSync(process.execPath, ['scripts/version.mjs', 'app', 'minor', '新增星光试飞'])
   const kart = 'src/games/kart/Game.vue'
   writeFileSync(kart, read(kart).replace('向日葵号', '晨曦号'))
   build('B')
@@ -83,6 +87,10 @@ try {
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) navigations.push(frame.url())
   })
+  await admin.goto(url + 'parent')
+  await admin.getByRole('button', { name: '设备', exact: true }).click()
+  await admin.getByText('逐款管理').click()
+  await admin.getByText('服务器版本 v' + info('A').appVersion).waitFor()
   await click('进入游戏')
   await waitForBuild('A')
   const old = await cached()
@@ -97,6 +105,17 @@ try {
   const frozen = await page.locator('.kart').getAttribute('data-distance')
   await page.evaluate(() => (localStorage['forest-auto-download'] = 'off'))
   await publish('B')
+  await admin.getByRole('button', { name: '立即检查' }).click()
+  await admin.getByText('服务器版本 v' + info('B').appVersion).waitFor()
+  await admin.getByText(/服务器新增 v/).waitFor()
+  const row = admin.locator('[data-version-game="fish"]')
+  const versions = (name) => JSON.parse(read(name + '/packs.json')).fish.version
+  const text = await row.locator('.line').innerText()
+  assert.ok(text.includes(versions('A')) && text.includes(versions('B')))
+  await row.locator('summary').click()
+  await row.getByText('测试版捕鱼更新').waitFor()
+  assert.equal(await admin.evaluate(() => document.documentElement.dataset.release), info('A').id)
+  await admin.goto('about:blank')
   const stagedHash = JSON.parse(read('B/release-manifest.json')).shell.find(
     (f) => f.url === '/index.html',
   ).hash

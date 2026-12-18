@@ -1,4 +1,4 @@
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { blocked, durable, hasFailure, lock, retryWrites, unlock } from './barrier'
 import { latest, type Command, type Policy, type Prepared, type Release, type Reply } from './protocol'
 
@@ -14,6 +14,7 @@ export const updating = !!intent
 export const resuming = !!intent && sessionStorage.getItem(resumeKey) === intent
 if (!trial) sessionStorage.removeItem(resumeKey)
 export const scene = ref<'boot' | 'busy' | 'parent' | 'home' | 'game' | 'gate'>('boot')
+export const checkedRelease = shallowRef<Release>()
 export const info = reactive({
   target: '',
   phase: 'idle' as
@@ -144,6 +145,7 @@ async function check(force = false, retry = false) {
   retryAt = 0
   try {
     const r = await latest()
+    checkedRelease.value = r
     info.checked = Date.now()
     lastNotice = r.id
     if (r.id !== target?.id || retry || !['ready', 'failed', 'latest'].includes(info.phase))

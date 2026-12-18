@@ -1,6 +1,18 @@
 export type FileEntry = { url: string; hash: string; bytes: number }
 export type Pack = { version: string; files: FileEntry[] }
-export type Manifest = { id: string; version: string; shell: FileEntry[]; games: Record<string, Pack> }
+export type Product = {
+  name: string
+  version: string
+  history: { version: string; date: string; notes: string[] }[]
+}
+export type Products = { app: Product; games: Record<string, Product> }
+export type Manifest = {
+  products?: Products
+  id: string
+  version: string
+  shell: FileEntry[]
+  games: Record<string, Pack>
+}
 export type Release = { id: string; version: string; protocol: number; hash: string; manifest: string }
 export const prefix = (id: string) => '/releases/' + id
 export const gameCache = 'forest-games-v3'

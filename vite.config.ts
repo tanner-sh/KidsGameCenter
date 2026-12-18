@@ -1,9 +1,11 @@
+import { products } from './scripts/products.mjs'
 import { packs } from './scripts/packs.ts'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   base: './',
+  define: { __PRODUCTS__: JSON.stringify(products()) },
   worker: { format: 'es' },
   build: {
     manifest: true,

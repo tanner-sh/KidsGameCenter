@@ -29,6 +29,9 @@ try {
     'tsconfig.json',
     'index.html',
     'package.json',
+    'package-lock.json',
+    '.gitignore',
+    'CHANGELOG.md',
   ])
     cpSync(path, join(dir, path), { recursive: true })
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'junction')
@@ -46,7 +49,16 @@ try {
   mkdirSync('public/game-assets', { recursive: true })
   writeFileSync('public/game-assets/night.txt', 'stars')
   writeFileSync(path, JSON.stringify(manifest))
-  execFileSync('npm', ['run', 'build'], { stdio: 'inherit' })
+  // Verify tags only in this disposable repository, against the actual server.
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+  git('init', '-q')
+  git('config', 'user.name', 'Test')
+  git('config', 'user.email', 'test@example.invalid')
+  git('config', 'tag.gpgSign', 'false')
+  git('add', '.')
+  git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'temp')
+  const head = git('rev-parse', 'HEAD')
+  execFileSync('npm', ['run', 'build'], { stdio: 'inherit', env: { ...process.env, GIT_COMMIT: head } })
   const packs = read('dist/packs.json')
   assert.equal(Object.keys(packs)[0], 'star-tap')
   assert.ok(packs['star-tap'].files.some((f) => f.url === '/game-assets/night.txt'))
@@ -60,8 +72,25 @@ try {
     for (const id of ['ludo', 'fish', 'star-tap'])
       assert.ok(!packs[id].files.some((f) => f.url === file.url))
   }
-  const { page, click, close, admin, post, id, errors } = await player()
+  const { page, click, close, admin, post, id, errors, url } = await player()
   try {
+    const tag = (...args) =>
+      execFileSync(process.execPath, ['scripts/version.mjs', 'tag', url, ...args], { encoding: 'utf8' })
+    const release = read('dist/release.json')
+    assert.match(tag(), /预览/)
+    assert.equal(git('tag'), '')
+    tag('--write')
+    const tags = git('tag').split('\n')
+    assert.equal(tags.length, Object.keys(packs).length + 2)
+    for (const name of [
+      'app/v' + release.appVersion,
+      'game/star-tap/v' + manifest.version,
+      'release/' + release.id,
+    ]) {
+      assert.equal(git('cat-file', '-t', name), 'tag')
+      assert.equal(git('rev-parse', name + '^{commit}'), head)
+    }
+    assert.match(tag('--write'), /均已存在/)
     await click('孩子')
     await click('编辑')
     await click('游戏')

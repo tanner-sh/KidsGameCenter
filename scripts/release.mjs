@@ -1,5 +1,6 @@
 // Run after Vite and the worker have closed their bundles. A version is baked into
 // the image once, never regenerated on a container restart.
+import { products } from './products.mjs'
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 const read = (path) => readFileSync('dist/' + path)
@@ -34,7 +35,8 @@ const shell = readdirSync('dist', { recursive: true, withFileTypes: true })
     const data = read(url.slice(1))
     return { url, bytes: data.length, hash: digest(data) }
   })
-const manifest = JSON.stringify({ id, version, shell, games })
+const catalog = products()
+const manifest = JSON.stringify({ id, version, shell, games, products: catalog })
 writeFileSync('dist/release-manifest.json', manifest)
 writeFileSync(
   'dist/release.json',
@@ -42,6 +44,7 @@ writeFileSync(
     id,
     version,
     revision,
+    appVersion: catalog.app.version,
     protocol: 1,
     manifest: base + 'release-manifest.json',
     hash: digest(manifest),

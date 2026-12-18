@@ -1,3 +1,5 @@
+import { validVersion } from './version.mjs'
+
 const text = (s) => typeof s === 'string' && s.trim().length > 0 && s.length <= 120
 const field = (s) =>
   typeof s === 'string' && /^[a-z][a-zA-Z0-9_]{0,31}$/.test(s) && !Object.hasOwn(Object.prototype, s)
@@ -98,9 +100,8 @@ export function catalog(entries) {
         !/^[a-z][a-z-]{0,39}$/.test(g.id) ||
         g.id === 'constructor' ||
         ids.has(g.id) ||
-        ![g.name, g.kind, g.category, g.bg, g.hint, g.version].every(
-          (x) => typeof x === 'string' && x.trim(),
-        ) ||
+        ![g.name, g.kind, g.category, g.bg, g.hint].every((x) => typeof x === 'string' && x.trim()) ||
+        !validVersion(g.version) ||
         !g.slots ||
         Array.isArray(g.slots) ||
         typeof g.slots !== 'object' ||

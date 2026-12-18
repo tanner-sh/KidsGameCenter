@@ -10,6 +10,8 @@ npm run build
 npm start
 ```
 
+模板会同时生成首版 `CHANGELOG.md`。完善玩法后补充日志，新增游戏需同步提升游戏中心 minor 或 major，具体见[版本管理](versioning.md)。
+
 打开本机网站，在家长中心给测试档案启用新游戏。模板位于 `src/games/star-tap/`，包含清单和可玩的九宫格。它演示了难度、家长开关、音效、最高分、徽章和统计。开发时修改清单后重启前后端，生产环境需重新构建和部署。
 
 每款游戏有一个 `manifest.json` 和一个入口。Vue 组件使用 `Game.vue`，在 setup 中调用 `useGame()`。独立引擎使用 `index.ts`，默认导出无参工厂，返回符合 `GameInstance` 的对象。容器依次调用可选的 `preload()`、`init(element, ctx)` 和 `start()`，并负责 `pause`、`resume`、`resize`、可选的 `finish` 与 `destroy`。两种入口共用 [上下文类型](../src/runtime/context.ts) 和 [SDK 导出](../src/sdk/index.ts)。
@@ -21,6 +23,7 @@ npm start
 | 字段 | 用途和限制 |
 | --- | --- |
 | `id`、`order` | ID 必须同目录名一致，用小写英文字母开头，只含小写字母和连字符，长度不超过 40。按 order 从小到大排列。已有游戏改 ID 会改变存档键。 |
+| `version`、`schemaVersion` | 游戏版本采用 X.Y.Z，使用 `npm run version:game -- <id> patch "更新说明"` 等命令维护。存档版本为正整数，单独管理迁移。 |
 | `lobby` | 填写 icon、action、tags 和 theme。主题可以用 garden、space、neon、ocean。需要手势按钮时声明 gestureAction 和 gesture 输入。 |
 | `lobby.modes` | 每项填写 id、name、hint。第一项是普通玩法。声明 competitive 的玩法需要在 settings 中提供 competition 开关。 |
 | `settings` | 布尔选项数组，每项填写 key、label 和 default。家长端按声明渲染，游戏通过 `game.flag('large')` 读取。minutes 和 level 由平台管理。 |

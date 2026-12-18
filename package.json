@@ -1,10 +1,17 @@
 {
   "name": "forest-play",
+  "version": "1.0.0",
   "type": "module",
   "private": true,
   "scripts": {
     "dev": "vite",
-    "check": "npm run build && npm test && npm run test:entry && npm run test:accounts && npm run test:family && npm run test:ui && npm run test:runtime && npm run test:offline && npm run test:ludo && npm run test:bowling && npm run test:fish && npm run test:kart && npm run test:updates && npm run test:optimization && npm run test:plugin && npm run test:perf",
+    "version:list": "node scripts/version.mjs list",
+    "version:game": "node scripts/version.mjs game",
+    "version:app": "node scripts/version.mjs app",
+    "version:check": "node scripts/version.mjs check",
+    "release:tag": "node scripts/version.mjs tag",
+    "release:build": "npm run check && node scripts/version.mjs build",
+    "check": "npm run version:check && npm run build && npm test && npm run test:entry && npm run test:accounts && npm run test:family && npm run test:ui && npm run test:runtime && npm run test:offline && npm run test:ludo && npm run test:bowling && npm run test:fish && npm run test:kart && npm run test:updates && npm run test:optimization && npm run test:plugin && npm run test:perf",
     "game:new": "node scripts/new-game.mjs",
     "test:plugin": "node tests/plugin.mjs",
     "build": "vue-tsc --noEmit && vite build && node scripts/release.mjs",

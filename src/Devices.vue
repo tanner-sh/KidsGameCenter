@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
+import ProductHistory from './ProductHistory.vue'
+import type { Products } from './updates/protocol'
+import { readManifest } from './updates/files'
 import { games } from './core/registry'
 import type { Child } from './core/profile'
 import { policies } from '../shared/offline.mjs'
@@ -8,13 +11,40 @@ import {
   downloadPack,
   removePack,
   downloaded,
+  packLabel,
   bytes,
   autoDownload,
   setAutoDownload,
   persistent,
   requestPersistence,
 } from './offline'
-import { buildVersion, checkNow, applyNow, info, label } from './updates/client'
+import { checkedRelease, buildId, buildVersion, checkNow, applyNow, info, label } from './updates/client'
+
+declare const __PRODUCTS__: Products
+const local = __PRODUCTS__
+const remote = shallowRef<Products>()
+const newGames = computed(() =>
+  Object.entries(remote.value?.games ?? {}).filter(([id]) => !Object.hasOwn(local.games, id)),
+)
+// A preview cannot install a build or change the worker's stored candidate.
+watch(
+  checkedRelease,
+  async (release, _, onCleanup) => {
+    remote.value = undefined
+    if (!release) return
+    if (release.id === buildId) {
+      remote.value = local
+      return
+    }
+    let stale = false
+    onCleanup(() => {
+      stale = true
+    })
+    const data = await readManifest(release).catch(() => undefined)
+    if (!stale && data?.products?.app && data.products.games) remote.value = data.products
+  },
+  { immediate: true },
+)
 
 type Binding = {
   name: string
@@ -134,8 +164,12 @@ async function download() {
   <section class="box">
     <h3>本机离线游戏</h3>
     <div class="release-info">
-      <b>本机版本 {{ buildVersion }}</b>
-      <p v-if="info.target">服务器版本 {{ info.target }}</p>
+      <b>游戏中心 v{{ local.app.version }}</b>
+      <p v-if="remote">服务器版本 v{{ remote.app.version }}</p>
+      <p v-else>服务器版本暂不可用，以下显示本机记录。</p>
+      <ProductHistory :local="local.app" :remote="remote?.app" />
+      <p>本机构建 {{ buildVersion }}</p>
+      <p v-if="info.target">服务器构建 {{ info.target }}</p>
       <p role="status">
         {{ label }}<span v-if="info.reason"> · {{ info.reason }}</span>
       </p>
@@ -167,14 +201,34 @@ async function download() {
     <p>已校验 {{ downloaded.length }} 款 · {{ (bytes / 1048576).toFixed(2) }} MB</p>
     <details>
       <summary>逐款管理</summary>
-      <div v-for="g in games.filter((x) => x.offline)" :key="g.id" class="line">
-        <span>{{ g.name }} · {{ g.version }}</span>
-        <button
-          :disabled="!ready || busy"
-          @click="perform(() => (downloaded.includes(g.id) ? removePack(g.id) : downloadPack(g.id)))"
-        >
-          {{ downloaded.includes(g.id) ? '清除缓存' : '下载' }}
-        </button>
+      <p>本机版本指当前页面使用的版本。离线游玩还需下载并校验游戏文件。</p>
+      <div v-for="g in games" :key="g.id" class="game-version" :data-version-game="g.id">
+        <div class="line">
+          <div>
+            <strong>{{ g.name }}</strong>
+            <span class="pack-label" :class="{ cached: downloaded.includes(g.id) }">{{
+              g.offline ? packLabel(g.id) : '仅在线'
+            }}</span>
+            <p>
+              本机 v{{ g.version }} · 服务器
+              <template v-if="remote?.games[g.id]">v{{ remote.games[g.id].version }}</template>
+              <template v-else>{{ remote ? '未收录' : '暂不可用' }}</template>
+            </p>
+          </div>
+          <button
+            v-if="g.offline"
+            :disabled="!ready || busy"
+            @click="perform(() => (downloaded.includes(g.id) ? removePack(g.id) : downloadPack(g.id)))"
+          >
+            {{ downloaded.includes(g.id) ? '清除缓存' : '下载' }}
+          </button>
+        </div>
+        <ProductHistory :local="local.games[g.id]" :remote="remote?.games[g.id]" />
+      </div>
+      <div v-for="[id, game] in newGames" :key="id" class="game-version">
+        <strong>{{ game.name }}</strong>
+        <p>服务器新增 v{{ game.version }} · 安装新版本后可玩</p>
+        <ProductHistory :remote="game" />
       </div>
     </details>
     <button :disabled="!ready || busy" @click="download">全部下载</button>
@@ -196,5 +250,25 @@ async function download() {
 .release-info progress {
   width: 100%;
   accent-color: #14785a;
+}
+.game-version {
+  padding-top: 14px;
+  border-top: 1px solid #dfebe4;
+}
+.game-version p {
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+}
+.line .pack-label {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: #f1f5ef;
+  font-size: 12px;
+}
+.line .cached {
+  background: #def4e7;
+  color: #15604a;
 }
 </style>

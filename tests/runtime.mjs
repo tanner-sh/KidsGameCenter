@@ -11,7 +11,16 @@ const cache = () =>
   )
 try {
   await click('设备')
+  await page.getByText('森林游乐园更新记录').click()
+  await page.locator('.release-info li').first().waitFor()
   await page.getByText('逐款管理').click()
+  for (const game of games) {
+    const row = page.locator('[data-version-game="' + game.id + '"]')
+    assert.ok((await row.locator('.line').innerText()).includes('本机 v' + game.version))
+    await row.locator('summary').click()
+    await row.locator('li').first().waitFor()
+    await row.locator('summary').click()
+  }
   const manage = (name, button) =>
     page.locator('details .line').filter({ hasText: name }).getByRole('button', { name: button })
   const download = async (name) => {
